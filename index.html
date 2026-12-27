@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
@@ -20,8 +20,8 @@
         <div class="resource"><span class="resource-icon">✧</span><span id="gem-count">1,600</span><small>GEMS</small></div>
         <div class="resource dust-resource"><span class="resource-icon">✦</span><span id="dust-count">200</span><small>STARLIGHT DUST</small></div>
         <button id="daily-claim" class="daily-claim"><b>DAILY CLAIM</b><span>+1,600 GEMS · +800 DUST</span><small id="daily-timer">READY TO CLAIM</small></button>
-        <div class="resource pity"><span class="resource-icon">◈</span><span id="pity-count">0/90</span><small>SECRET PITY</small></div>
-        <div class="resource error-pity"><span class="resource-icon">⌁</span><span id="error-pity-count">0/180</span><small>ERROR PITY</small></div>
+        <div class="resource pity"><span class="resource-icon">◈</span><span id="pity-count">0/120</span><small>SECRET PITY</small></div>
+        <div class="resource error-pity"><span class="resource-icon">⌁</span><span id="error-pity-count">0/300</span><small>ERROR PITY</small></div>
       </div>
       <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="true" aria-label="Mute sound">SOUND ON</button>
       <button id="farm-open" class="farm-open">FARM / RAID <span>↗</span></button>
@@ -73,7 +73,7 @@
         <div class="guarantee"><span>◇</span> 10 summons guarantee at least <b>1 SR or higher</b></div>
       </section>
       <section class="rates-strip">
-        <div><i class="rarity-dot r"></i> R <b id="live-rate-r">78.5%</b></div><div><i class="rarity-dot sr"></i> SR <b id="live-rate-sr">18%</b></div><div><i class="rarity-dot ssr"></i> SSR <b id="live-rate-ssr">3%</b></div><div><i class="rarity-dot secret"></i> SECRET <b id="live-rate-secret">0.5%</b></div><div><i class="rarity-dot error"></i> ERROR <b id="live-rate-error">0%</b></div>
+        <div><i class="rarity-dot r"></i> R <b id="live-rate-r">78.6%</b></div><div><i class="rarity-dot sr"></i> SR <b id="live-rate-sr">18%</b></div><div><i class="rarity-dot ssr"></i> SSR <b id="live-rate-ssr">3%</b></div><div><i class="rarity-dot secret"></i> SECRET <b id="live-rate-secret">0.4%</b></div><div><i class="rarity-dot error"></i> ERROR <b id="live-rate-error">0%</b></div>
       </section>
     </main>
     <footer><span>ASTRA ARCHIVE SYSTEM <span class="footer-dash">—</span> BUILD 07.26</span><span>YOUR STORIES, WRITTEN IN THE STARS <span class="fps-badge"><i></i><b id="fps">60</b> FPS</span></span></footer>
@@ -121,6 +121,10 @@
               <div class="weapon-loadout-controls"><select id="weapon-select" aria-label="Select a weapon"><option value="">— No weapon equipped —</option></select><button id="weapon-equip" type="button" class="progress-button">EQUIP</button></div>
               <div id="weapon-current" class="weapon-current">No weapon equipped.</div>
               <div id="signature-passive" class="signature-passive hidden"><b>SIGNATURE PASSIVE</b><span id="signature-passive-effect"></span></div>
+              <div id="weapon-refinement" class="weapon-refinement hidden">
+                <span id="weapon-refinement-status"></span>
+                <button id="weapon-refine" type="button" class="progress-button">REFINE WEAPON</button>
+              </div>
             </section>
             <div class="progression-actions">
               <button id="level-up" class="progress-button"><span id="level-action-label">LEVEL UP</span><small id="level-cost"></small></button>
@@ -136,8 +140,8 @@
       <div class="modal-heading"><div><span class="eyebrow">RESOURCE OPERATIONS · THÁM HIỂM & ĐÁNH BOSS</span><h2 id="rift-title">Rift Raid & Expedition</h2><p class="rift-intro">Deploy your roster to earn Gems and Starlight Dust. Stronger, awakened, and rare characters improve your returns.</p></div><button class="close-button" data-close="rift-modal" aria-label="Close Rift Raid">×</button></div>
       <div class="rift-columns">
         <section class="expedition-panel" aria-labelledby="expedition-title">
-          <div class="rift-section-heading"><span class="eyebrow">MODE A · 30-SECOND CYCLE</span><h3 id="expedition-title">Idle Expedition <small>Thám Hiểm Treo Máy</small></h3></div>
-          <p class="rift-help">Select up to three portraits. Click selected characters again to remove them. Team changes remain locked during an active cycle.</p>
+          <div class="rift-section-heading"><span class="eyebrow">MODE A · 30-SECOND CYCLE · 2H CAP</span><h3 id="expedition-title">Idle Expedition <small>Thám Hiểm Treo Máy</small></h3></div>
+          <p class="rift-help">Select up to three portraits. Dust is the primary reward; Gems use diminishing returns. Progress pauses at the 2-hour cap until claimed.</p>
           <div id="expedition-slots" class="expedition-slots"></div>
           <button id="expedition-deploy" class="rift-action">START EXPEDITION</button>
           <div id="expedition-status" class="expedition-status" role="status">Assign a character to begin.</div>
@@ -147,6 +151,8 @@
         <section class="raid-panel" aria-labelledby="raid-title">
           <div class="rift-section-heading"><span class="eyebrow">MODE B · AUTO-SQUAD TOP 4</span><h3 id="raid-title">Rift Boss Raid</h3></div>
           <div class="raid-stamina"><span>STAMINA</span><b id="raid-stamina">100 / 100</b><small id="stamina-timer">READY</small></div>
+          <button id="stamina-refill" class="stamina-refill" type="button">REFILL +50 · 50 GEMS</button>
+          <small id="stamina-refill-status" class="stamina-refill-status">Daily refill cost increases to 100, then 200 Gems.</small>
           <div id="raid-stage-list" class="raid-stage-list" aria-label="Raid stages"></div>
           <div class="raid-recommendation"><span id="raid-stage-name">Cyber Sentinel</span><span>RECOMMENDED <b id="raid-recommended">700</b></span></div>
           <div class="raid-squad-power">AUTO-SQUAD POWER <b id="raid-squad-power">0</b><span id="raid-power-note"></span></div>
@@ -189,8 +195,8 @@
     </div>
   </div>
   <div id="rates-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rates-title"><div class="modal-panel rates-panel"><div class="modal-heading"><div><span class="eyebrow">THE ODDS ARE WRITTEN</span><h2 id="rates-title">Summon Rates</h2></div><button class="close-button" data-close="rates-modal" aria-label="Close rates">×</button></div>
-    <div class="rate-row"><span><i class="rarity-dot r"></i> R</span><b id="rate-r">78.5%</b><small>6 characters</small></div><div class="rate-row"><span><i class="rarity-dot sr"></i> SR</span><b id="rate-sr">18%</b><small>5 characters</small></div><div class="rate-row"><span><i class="rarity-dot ssr"></i> SSR</span><b id="rate-ssr">3%</b><small>4 characters</small></div><div class="rate-row"><span><i class="rarity-dot secret"></i> SECRET</span><b id="rate-secret">0.5%</b><small>7 characters</small></div><div class="rate-row"><span><i class="rarity-dot error"></i> ERROR</span><b id="rate-error">0%</b><small id="rate-error-detail">Unavailable on this banner</small></div>
-    <p id="rates-pity-note" class="rate-note">A SECRET character is guaranteed within 90 summons. ERROR is exclusive to SYSTEM CORRUPTION and guaranteed within 180 pulls on that banner. Ten summons guarantee at least one SR or higher.</p><p id="banner-rate-details" class="rate-note"></p></div></div>
+    <div class="rate-row"><span><i class="rarity-dot r"></i> R</span><b id="rate-r">78.6%</b><small>6 characters</small></div><div class="rate-row"><span><i class="rarity-dot sr"></i> SR</span><b id="rate-sr">18%</b><small>5 characters</small></div><div class="rate-row"><span><i class="rarity-dot ssr"></i> SSR</span><b id="rate-ssr">3%</b><small>4 characters</small></div><div class="rate-row"><span><i class="rarity-dot secret"></i> SECRET</span><b id="rate-secret">0.4%</b><small>7 characters</small></div><div class="rate-row"><span><i class="rarity-dot error"></i> ERROR</span><b id="rate-error">0.08%</b><small id="rate-error-detail">Unavailable on this banner</small></div>
+    <p id="rates-pity-note" class="rate-note">A SECRET character is guaranteed within 120 summons. ERROR is exclusive to SYSTEM CORRUPTION and guaranteed within 300 pulls on that banner. Ten summons guarantee at least one SR or higher.</p><p id="banner-rate-details" class="rate-note"></p></div></div>
   <div id="transfer-modal" class="modal transfer-modal hidden" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
     <div class="transfer-panel">
       <div class="modal-heading"><div><span class="eyebrow">PORTABLE PROFILE · CHECKSUM VERIFIED</span><h2 id="transfer-title">Universal Save Transfer</h2></div><button class="close-button" type="button" data-close="transfer-modal" aria-label="Close Save Transfer">×</button></div>
@@ -322,9 +328,9 @@
     </div>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="data.js?v=6"></script>
-  <script src="artGenerator.js"></script>
+  <script src="data.js?v=7"></script>
+  <script src="artGenerator.js?v=2"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
-  <script src="game.js?v=13"></script>
+  <script src="game.js?v=14"></script>
 </body>
 </html>

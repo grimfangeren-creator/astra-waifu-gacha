@@ -205,3 +205,12 @@ body.error-glitch .cutscene-hud:after{content:"";position:fixed;z-index:3;inset:
 @media(max-width:900px){.transfer-open,.giftcode-open{padding:8px 7px;font-size:7px;letter-spacing:.25px}}
 @media(max-width:700px){.topbar{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto auto auto}.brand{grid-column:1/3;grid-row:1}.sound-toggle{grid-column:3;grid-row:1}.archive-button{grid-column:4;grid-row:1}.resources{grid-column:1/-1;grid-row:2}.farm-open{grid-column:1;grid-row:3;justify-self:center;padding:5px 6px;font-size:6px}.pvp-open{grid-column:2;grid-row:3;justify-self:center;padding:5px 6px;font-size:6px}.transfer-open{grid-column:3;grid-row:3;justify-self:center;padding:5px 6px;font-size:6px;letter-spacing:0}.giftcode-open{grid-column:4;grid-row:3;justify-self:center;padding:5px 6px;font-size:6px}.transfer-panel,.giftcode-panel{padding:16px}.transfer-panel .modal-heading h2,.giftcode-panel .modal-heading h2{font-size:18px}.transfer-section{padding:10px}.transfer-section textarea{min-height:70px}}
 @media(max-width:390px){.farm-open,.pvp-open,.transfer-open,.giftcode-open{padding:4px 4px;font-size:5px}.topbar{column-gap:5px}}
+.stamina-refill{display:block;width:100%;margin-top:7px;padding:9px 10px;border:1px solid rgba(255,199,112,.38);border-radius:3px;background:linear-gradient(100deg,rgba(95,65,21,.48),rgba(25,20,19,.9));color:#ffe0a2;font:8px var(--mono);letter-spacing:.7px}
+.stamina-refill:hover:not(:disabled){border-color:#ffe0a2;box-shadow:0 0 12px #ffd36b24}
+.stamina-refill:disabled{opacity:.45;cursor:not-allowed}
+.stamina-refill-status{display:block;margin:5px 0 9px;color:#8f8994;font:7px/1.5 var(--mono)}
+.weapon-refinement{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:8px;padding:7px;border:1px solid rgba(255,216,120,.2);border-radius:3px;background:rgba(83,60,22,.12)}
+.weapon-refinement>span{color:#d8c696;font:7px/1.5 var(--mono)}
+.weapon-refinement .progress-button{min-height:31px;padding:6px 9px;border-color:#927945;color:#ffe4a8;font-size:7px}
+.weapon-refinement .progress-button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:430px){.weapon-refinement{grid-template-columns:1fr}.weapon-refinement .progress-button{width:100%}}

@@ -100,11 +100,11 @@
     {id:'corruption',name:'SYSTEM CORRUPTION',headline:'REALITY.EXE HAS STOPPED',tagline:'The archive is no longer in control.',featured:['error-1','error-2','error-3'],colors:['#00f0ff','#ff003c'],rarity:'ERROR',cost:300}
   ];
   const riftStages=[
-    {id:1,name:'Cyber Sentinel',recommendedPower:700,firstGems:500,repeatGems:120,dust:300},
-    {id:2,name:'Prism Warden',recommendedPower:1600,firstGems:900,repeatGems:200,dust:700},
-    {id:3,name:'Void Harvester',recommendedPower:4200,firstGems:1500,repeatGems:280,dust:1200},
-    {id:4,name:'Abyssal Core',recommendedPower:8500,firstGems:2200,repeatGems:360,dust:1800},
-    {id:5,name:'Corrupted Leviathan',recommendedPower:15000,firstGems:3000,repeatGems:450,dust:2500}
+    {id:1,name:'Cyber Sentinel',recommendedPower:700,firstGems:500,repeatGems:36,dust:300},
+    {id:2,name:'Prism Warden',recommendedPower:1600,firstGems:900,repeatGems:60,dust:700},
+    {id:3,name:'Void Harvester',recommendedPower:4200,firstGems:1500,repeatGems:84,dust:1200},
+    {id:4,name:'Abyssal Core',recommendedPower:8500,firstGems:2200,repeatGems:108,dust:1800},
+    {id:5,name:'Corrupted Leviathan',recommendedPower:15000,firstGems:3000,repeatGems:135,dust:2500}
   ];
   const pvpRules={
     elementMap:{Fire:'Pyro',Flame:'Pyro',Wind:'Anemo',Storm:'Anemo',Tech:'Electro',Time:'Electro',Metal:'Electro',Water:'Hydro',Ice:'Hydro',Aqua:'Hydro',Lunar:'Light',Radiance:'Light',Justice:'Light',Glitch:'Glitch',Corruption:'Glitch',Abyss:'Glitch',Shadow:'Glitch'},
@@ -121,9 +121,9 @@
   };
   window.GACHA_DATA = {
     characters:[...characters,...secrets,...errors],
-    rates:{R:78.4,SR:18,SSR:3,SECRET:0.5,ERROR:0.1},
-    pityLimit:90,
-    errorPityLimit:180,
+    rates:{R:78.52,SR:18,SSR:3,SECRET:0.4,ERROR:0.08},
+    pityLimit:120,
+    errorPityLimit:300,
     banners,
     dustRewards:{R:15,SR:50,SSR:200,SECRET:1000,ERROR:5000},
     riftStages,
