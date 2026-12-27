@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0f">
+  <title>ASTRA // Waifu Summoning</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=17">
+</head>
+<body>
+  <canvas id="effects" aria-hidden="true"></canvas>
+  <div id="integrity-warning" class="integrity-warning hidden" role="alert"></div>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Astra home"><span class="brand-mark">✳</span><span>ASTRA<small>CELESTIAL ARCHIVE</small></span></a>
+      <div class="resources">
+        <div class="resource"><span class="resource-icon">✧</span><span id="gem-count">1,600</span><small>GEMS</small></div>
+        <div class="resource dust-resource"><span class="resource-icon">✦</span><span id="dust-count">200</span><small>STARLIGHT DUST</small></div>
+        <button id="daily-claim" class="daily-claim"><b>DAILY CLAIM</b><span>+1,600 GEMS · +800 DUST</span><small id="daily-timer">READY TO CLAIM</small></button>
+        <div class="resource pity"><span class="resource-icon">◈</span><span id="pity-count">0/90</span><small>SECRET PITY</small></div>
+        <div class="resource error-pity"><span class="resource-icon">⌁</span><span id="error-pity-count">0/180</span><small>ERROR PITY</small></div>
+      </div>
+      <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="true" aria-label="Mute sound">SOUND ON</button>
+      <button id="farm-open" class="farm-open">FARM / RAID <span>↗</span></button>
+      <button id="pvp-open" class="pvp-open" type="button">PVP ARENA</button>
+      <button id="transfer-open" class="transfer-open" type="button">TRANSFER SAVE</button>
+      <button id="giftcode-open" class="giftcode-open" type="button">GIFT CODE</button>
+      <button id="archive-open" class="archive-button"><span>▤</span> <span>ARCHIVE</span><b id="owned-count">00</b></button>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="eyebrow"><span class="eyebrow-line"></span> CELESTIAL SUMMONING · SEASON 01</div>
+        <h1>Find your <em>destiny.</em></h1>
+        <p class="hero-copy">Across a thousand stars, someone is waiting for you.</p>
+        <div class="banner-meta"><span class="live-dot"></span> LIMITED WISH · <strong id="active-banner-label">CELESTIAL ARCHIVE</strong><span class="meta-divider">/</span> 7 DAYS LEFT</div>
+      </section>
+
+      <section class="summon-area" aria-label="Summoning">
+        <div id="banner-selector" class="banner-selector" role="tablist" aria-label="Summon banners">
+          <button class="banner-tab celestial-banner-tab active" role="tab" aria-selected="true" data-banner="celestial">
+            <span class="banner-tab-art"><img src="assets/images/secret_1.png" alt=""><img src="assets/images/secret_2.png" alt=""><img src="assets/images/secret_3.png" alt=""><img src="assets/images/secret_4.png" alt=""><img src="assets/images/secret_5.png" alt=""><img src="assets/images/secret_6.png" alt=""><img src="assets/images/secret_7.png" alt=""></span>
+            <span class="banner-tab-copy"><b>CELESTIAL ARCHIVE</b><small>7 SECRET CHARACTERS · EQUAL ODDS</small></span><i>160 ✧</i>
+          </button>
+          <button class="banner-tab error-banner-tab" role="tab" aria-selected="false" data-banner="corruption">
+            <span class="banner-tab-art">
+              <span class="error-thumb is-redacted"><img src="assets/images/error_1.png" alt=""><b>[ ??? ]</b></span>
+              <span class="error-thumb is-redacted"><img src="assets/images/error_2.png" alt=""><b>[ ??? ]</b></span>
+              <span class="error-thumb is-redacted"><img src="assets/images/error_shaula_scorpion.gif" alt=""><b>[ ??? ]</b></span>
+            </span>
+            <span class="banner-tab-copy"><b>SYSTEM CORRUPTION</b><small>ANOMALY 01 · ANOMALY 02 · ANOMALY 03</small></span><i>50% UP</i>
+          </button>
+        </div>
+        <div class="summon-frame">
+          <div class="frame-corner corner-tl"></div><div class="frame-corner corner-tr"></div>
+          <div class="summon-art">
+            <div id="banner-showcase" class="banner-showcase" aria-hidden="true"></div>
+            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+            <div class="sigil">✳</div>
+            <div class="star star-a"></div><div class="star star-b"></div><div class="star star-c"></div>
+            <div class="summon-copy"><span>WISH UPON THE UNKNOWN</span><strong id="banner-headline">TIME BENDS TO HER WILL</strong><small id="banner-tagline">A fracture in time. A fate rewritten.</small></div>
+          </div>
+          <div class="banner-foot"><span>✦ RATE UP</span><span id="banner-featured">Featured: <b>Mostima</b> · <b>Lappland</b></span><button id="rates-open">DROP RATES ↗</button></div>
+          <div class="frame-corner corner-bl"></div><div class="frame-corner corner-br"></div>
+        </div>
+        <div class="pull-controls">
+          <button id="pull-one" class="pull-button"><span class="pull-count">01</span><span>SUMMON <b>× 1</b></span><span class="pull-cost"><span id="cost-one">160</span> <i>✧</i></span><span class="anomaly-cost-badge hidden">ANOMALY COST</span></button>
+          <button id="pull-ten" class="pull-button pull-primary"><span class="pull-count">10</span><span>SUMMON <b>× 10</b></span><span class="pull-cost"><span id="cost-ten">1,600</span> <i>✧</i></span><span class="anomaly-cost-badge hidden">ANOMALY COST</span></button>
+        </div>
+        <div class="guarantee"><span>◇</span> 10 summons guarantee at least <b>1 SR or higher</b></div>
+      </section>
+      <section class="rates-strip">
+        <div><i class="rarity-dot r"></i> R <b id="live-rate-r">78.5%</b></div><div><i class="rarity-dot sr"></i> SR <b id="live-rate-sr">18%</b></div><div><i class="rarity-dot ssr"></i> SSR <b id="live-rate-ssr">3%</b></div><div><i class="rarity-dot secret"></i> SECRET <b id="live-rate-secret">0.5%</b></div><div><i class="rarity-dot error"></i> ERROR <b id="live-rate-error">0%</b></div>
+      </section>
+    </main>
+    <footer><span>ASTRA ARCHIVE SYSTEM <span class="footer-dash">—</span> BUILD 07.26</span><span>YOUR STORIES, WRITTEN IN THE STARS <span class="fps-badge"><i></i><b id="fps">60</b> FPS</span></span></footer>
+  </div>
+
+  <section id="reveal-stage" class="reveal-stage hidden" aria-label="Summon results">
+    <div class="reveal-top"><span class="eyebrow"><span class="eyebrow-line"></span> YOUR WISHES HAVE ANSWERED</span></div>
+    <div id="result-cards" class="result-cards"></div>
+    <div class="reveal-bottom"><p id="reveal-hint">CHOOSE A CARD TO REVEAL</p><button id="reveal-all" class="action-button">REVEAL ALL <span>↗</span></button><button id="continue" class="action-button hidden">CONTINUE <span>↗</span></button></div>
+  </section>
+
+  <div id="secret-overlay" class="secret-overlay hidden" role="dialog" aria-modal="true" aria-label="Secret character reveal">
+    <div class="secret-backdrop"></div><div class="secret-content"><span class="secret-kicker">✦ &nbsp; A STAR HAS CHOSEN YOU &nbsp; ✦</span><img id="secret-image" alt=""><div class="secret-info"><span>SECRET · CELESTIAL ARCHIVE</span><h2 id="secret-name"></h2><p id="secret-title"></p><button id="secret-close" class="action-button">CLAIM YOUR DESTINY <span>↗</span></button></div></div>
+  </div>
+
+  <div id="cutscene-hud" class="cutscene-hud hidden" aria-live="polite">
+    <div class="cutscene-copy"><span id="cutscene-stage">PHASE 01 / RIFT IGNITION</span><strong id="cutscene-caption">THE VEIL IS THINNING</strong><i></i></div>
+    <div id="impact-flash" class="impact-flash"></div>
+    <div id="error-glitch-overlay" class="error-glitch-overlay"><b>SYSTEM OVERRIDE</b><strong>FATAL ERROR <span>0x004F</span></strong><small>ARCHIVE INTEGRITY COMPROMISED</small></div>
+  </div>
+  <button id="skip-cutscene" class="skip-cutscene hidden">SKIP CUTSCENE <span>»</span></button>
+
+  <div id="archive-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="archive-title">
+    <div class="modal-panel"><div class="modal-heading"><div><span class="eyebrow">YOUR COLLECTION</span><h2 id="archive-title">Character Archive <small id="archive-total"></small></h2></div><button class="close-button" data-close="archive-modal" aria-label="Close archive">×</button></div>
+      <div id="rarity-filters" class="filters"><button class="filter active" data-rarity="ALL">ALL</button><button class="filter" data-rarity="R">R</button><button class="filter" data-rarity="SR">SR</button><button class="filter" data-rarity="SSR">SSR</button><button class="filter" data-rarity="SECRET">SECRET</button><button class="filter" data-rarity="ERROR">ERROR</button></div>
+      <div id="archive-grid" class="archive-grid"></div>
+    </div>
+  </div>
+    <div id="inspector-modal" class="modal inspector-modal hidden" role="dialog" aria-modal="true" aria-labelledby="inspector-name">
+      <div class="modal-panel inspector-panel">
+        <div class="modal-heading"><div><span class="eyebrow">CHARACTER DOSSIER</span><h2>Progression Hub</h2></div><button class="close-button" data-close="inspector-modal" aria-label="Close character inspector">×</button></div>
+        <div class="inspector-layout">
+          <div class="inspector-art"><img id="inspector-portrait" alt=""><div id="inspector-awakening" class="inspector-awakening">A0 · UNAWAKENED</div></div>
+          <div class="inspector-details">
+            <div class="inspector-identity"><span id="inspector-rarity">R</span><b id="verified-player-id" class="verified-player-id"><span id="verified-player-id-text"></span><i id="creator-badge" class="creator-badge hidden">[CREATOR // DEV]</i></b><h3 id="inspector-name"></h3><p id="inspector-title"></p><small id="inspector-lore"></small></div>
+            <div class="level-progress"><span>LEVEL <b id="inspector-level">1</b> / 100</span><div class="level-track"><i id="level-progress-bar"></i></div></div>
+            <div class="combat-stats">
+              <div class="combat-stat"><span>ATK</span><b id="stat-atk"></b><i><em id="bar-atk"></em></i></div>
+              <div class="combat-stat"><span>HP</span><b id="stat-hp"></b><i><em id="bar-hp"></em></i></div>
+              <div class="combat-stat"><span>SPD</span><b id="stat-spd"></b><i><em id="bar-spd"></em></i></div>
+              <div class="power-rating"><span>POWER RATING</span><b id="stat-power"></b></div>
+            </div>
+            <section class="weapon-loadout" aria-label="Weapon equipment">
+              <div class="weapon-loadout-heading"><span>WEAPON SLOT</span><small id="weapon-inventory-count">0 UNLOCKED</small></div>
+              <div class="weapon-loadout-controls"><select id="weapon-select" aria-label="Select a weapon"><option value="">— No weapon equipped —</option></select><button id="weapon-equip" type="button" class="progress-button">EQUIP</button></div>
+              <div id="weapon-current" class="weapon-current">No weapon equipped.</div>
+              <div id="signature-passive" class="signature-passive hidden"><b>SIGNATURE PASSIVE</b><span id="signature-passive-effect"></span></div>
+            </section>
+            <div class="progression-actions">
+              <button id="level-up" class="progress-button"><span id="level-action-label">LEVEL UP</span><small id="level-cost"></small></button>
+              <button id="awaken" class="progress-button awaken-button"><span id="awaken-action-label">AWAKEN · ĐỘT PHÁ</span><small id="awaken-cost"></small></button>
+            </div>
+            <div class="passive-section"><div class="passive-heading">CONSTELLATION PASSIVES <small id="shard-count"></small></div><div id="passive-list" class="passive-list"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  <div id="rift-modal" class="modal rift-modal hidden" role="dialog" aria-modal="true" aria-labelledby="rift-title">
+    <div class="modal-panel rift-panel">
+      <div class="modal-heading"><div><span class="eyebrow">RESOURCE OPERATIONS · THÁM HIỂM & ĐÁNH BOSS</span><h2 id="rift-title">Rift Raid & Expedition</h2><p class="rift-intro">Deploy your roster to earn Gems and Starlight Dust. Stronger, awakened, and rare characters improve your returns.</p></div><button class="close-button" data-close="rift-modal" aria-label="Close Rift Raid">×</button></div>
+      <div class="rift-columns">
+        <section class="expedition-panel" aria-labelledby="expedition-title">
+          <div class="rift-section-heading"><span class="eyebrow">MODE A · 30-SECOND CYCLE</span><h3 id="expedition-title">Idle Expedition <small>Thám Hiểm Treo Máy</small></h3></div>
+          <p class="rift-help">Select up to three portraits. Click selected characters again to remove them. Team changes remain locked during an active cycle.</p>
+          <div id="expedition-slots" class="expedition-slots"></div>
+          <button id="expedition-deploy" class="rift-action">START EXPEDITION</button>
+          <div id="expedition-status" class="expedition-status" role="status">Assign a character to begin.</div>
+          <div id="expedition-estimate" class="expedition-estimate"></div>
+          <button id="expedition-claim" class="claim-rewards" disabled>✦ CLAIM REWARDS</button>
+        </section>
+        <section class="raid-panel" aria-labelledby="raid-title">
+          <div class="rift-section-heading"><span class="eyebrow">MODE B · AUTO-SQUAD TOP 4</span><h3 id="raid-title">Rift Boss Raid</h3></div>
+          <div class="raid-stamina"><span>STAMINA</span><b id="raid-stamina">100 / 100</b><small id="stamina-timer">READY</small></div>
+          <div id="raid-stage-list" class="raid-stage-list" aria-label="Raid stages"></div>
+          <div class="raid-recommendation"><span id="raid-stage-name">Cyber Sentinel</span><span>RECOMMENDED <b id="raid-recommended">700</b></span></div>
+          <div class="raid-squad-power">AUTO-SQUAD POWER <b id="raid-squad-power">0</b><span id="raid-power-note"></span></div>
+          <div id="raid-arena" class="raid-arena">
+            <div class="raid-arena-sky"></div>
+            <div class="raid-boss-figure" aria-hidden="true">◈</div>
+            <div class="raid-boss-health"><i id="raid-boss-hp-fill"></i></div>
+            <span id="raid-boss-hp-label" class="raid-boss-hp-label">BOSS INTEGRITY</span>
+            <div id="raid-battle-squad" class="raid-battle-squad"></div>
+            <div id="raid-damage-layer" class="raid-damage-layer" aria-hidden="true"></div>
+            <div class="raid-skill-flash"></div>
+          </div>
+          <div id="raid-battle-status" class="raid-battle-status" role="status">Select a stage and deploy your strongest characters.</div>
+          <button id="raid-start" class="rift-action raid-start">RAID · 20 STAMINA</button>
+        </section>
+      </div>
+      <section class="world-boss-panel" aria-labelledby="world-boss-heading">
+        <div class="world-boss-layout">
+          <div id="world-boss-stage" class="world-boss-stage">
+            <div class="world-boss-aura"></div>
+            <img id="world-boss-portrait" alt="">
+            <div class="world-boss-health"><i id="world-boss-hp-fill"></i></div>
+            <span id="world-boss-hp-label" class="world-boss-hp-label"></span>
+            <div id="world-boss-damage-layer" class="world-boss-damage-layer" aria-hidden="true"></div>
+            <div id="world-boss-squad" class="world-boss-squad"></div>
+          </div>
+          <div class="world-boss-details">
+            <span class="eyebrow">ANOMALY BOSS — 1H COOLDOWN</span>
+            <h3 id="world-boss-heading"></h3>
+            <p id="world-boss-title" class="world-boss-title"></p>
+            <p class="world-boss-description">Deploy your strongest four Waifus against this corrupted anomaly. Victory awards Gems, Starlight Dust, and a weapon drop.</p>
+            <small class="world-boss-drop-rates">WEAPON DROP · R 60% / SR 25% / SSR 12% / SIGNATURE 3%</small>
+            <div id="world-boss-cooldown" class="world-boss-cooldown">BOSS READY</div>
+            <div id="world-boss-status" class="world-boss-status" role="status">A corrupted signal awaits your squad.</div>
+            <button id="world-boss-start" class="rift-action world-boss-start" type="button">FIGHT WORLD BOSS</button>
+          </div>
+        </div>
+      </section>
+      <div class="rift-footer"><span>Stamina regenerates by 1 every 5 seconds · first clear bonuses are one-time</span></div>
+    </div>
+  </div>
+  <div id="rates-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rates-title"><div class="modal-panel rates-panel"><div class="modal-heading"><div><span class="eyebrow">THE ODDS ARE WRITTEN</span><h2 id="rates-title">Summon Rates</h2></div><button class="close-button" data-close="rates-modal" aria-label="Close rates">×</button></div>
+    <div class="rate-row"><span><i class="rarity-dot r"></i> R</span><b id="rate-r">78.5%</b><small>6 characters</small></div><div class="rate-row"><span><i class="rarity-dot sr"></i> SR</span><b id="rate-sr">18%</b><small>5 characters</small></div><div class="rate-row"><span><i class="rarity-dot ssr"></i> SSR</span><b id="rate-ssr">3%</b><small>4 characters</small></div><div class="rate-row"><span><i class="rarity-dot secret"></i> SECRET</span><b id="rate-secret">0.5%</b><small>7 characters</small></div><div class="rate-row"><span><i class="rarity-dot error"></i> ERROR</span><b id="rate-error">0%</b><small id="rate-error-detail">Unavailable on this banner</small></div>
+    <p id="rates-pity-note" class="rate-note">A SECRET character is guaranteed within 90 summons. ERROR is exclusive to SYSTEM CORRUPTION and guaranteed within 180 pulls on that banner. Ten summons guarantee at least one SR or higher.</p><p id="banner-rate-details" class="rate-note"></p></div></div>
+  <div id="transfer-modal" class="modal transfer-modal hidden" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
+    <div class="transfer-panel">
+      <div class="modal-heading"><div><span class="eyebrow">PORTABLE PROFILE · CHECKSUM VERIFIED</span><h2 id="transfer-title">Universal Save Transfer</h2></div><button class="close-button" type="button" data-close="transfer-modal" aria-label="Close Save Transfer">×</button></div>
+      <section class="transfer-section" aria-label="Export save">
+        <h3>EXPORT SAVE</h3><p>Copy this Base64 transfer code to move your verified Season 1 profile to another browser or server.</p>
+        <textarea id="save-export-code" readonly spellcheck="false" aria-label="Base64 save transfer code" placeholder="Your verified transfer code appears here"></textarea>
+        <button id="save-export-copy" class="transfer-action transfer-primary" type="button">COPY CODE</button>
+      </section>
+      <section class="transfer-section" aria-label="Import save">
+        <h3>IMPORT SAVE</h3><p>Paste a Base64 transfer code or the raw JSON from <code>localStorage.getItem('waifu_gacha_s1_verified')</code>. A valid checksum is required before this browser’s save is replaced.</p>
+        <textarea id="save-import-code" spellcheck="false" autocomplete="off" aria-label="Save transfer code or raw JSON" placeholder="Paste Base64 code or raw save JSON"></textarea>
+        <div class="transfer-import-row"><button id="save-import-button" class="transfer-action transfer-primary" type="button">VERIFY & IMPORT</button><p id="save-transfer-status" role="status" aria-live="polite"></p></div>
+      </section>
+      <p class="transfer-note">Keep your transfer code private. It contains your game profile and its integrity checksum.</p>
+    </div>
+  </div>
+  <div id="giftcode-modal" class="modal transfer-modal hidden" role="dialog" aria-modal="true" aria-labelledby="giftcode-title">
+    <div class="giftcode-panel">
+      <div class="modal-heading"><div><span class="eyebrow">SEASON 1 · MIGRATION REWARD</span><h2 id="giftcode-title">Redeem Giftcode</h2></div><button class="close-button" type="button" data-close="giftcode-modal" aria-label="Close Giftcode">×</button></div>
+      <p>Welcome to the permanent server. Redeem the migration giftcode for Gems and Starlight Dust.</p>
+      <label for="giftcode-input">GIFT CODE</label><input id="giftcode-input" type="text" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ENTER CODE">
+      <button id="giftcode-redeem" class="transfer-action transfer-primary" type="button">REDEEM CODE</button>
+      <p id="giftcode-status" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+  <div id="weapon-drop-modal" class="modal weapon-drop-modal hidden" role="dialog" aria-modal="true" aria-labelledby="weapon-drop-name">
+    <div class="weapon-drop-panel"><span class="weapon-drop-spark">✦</span><span id="weapon-drop-rarity" class="weapon-drop-rarity"></span><h2 id="weapon-drop-name"></h2><p id="weapon-drop-description"></p><small id="weapon-drop-extra"></small><button class="action-button" data-close="weapon-drop-modal">CLAIM WEAPON <span>↗</span></button></div>
+  </div>
+  <div id="admin-login-modal" class="modal admin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-login-title">
+    <form id="admin-login-form" class="admin-panel admin-login-panel">
+      <button class="close-button admin-close" type="button" data-close="admin-login-modal" aria-label="Close authentication">×</button>
+      <span class="eyebrow">RESTRICTED ACCESS · SHA-256</span>
+      <h2 id="admin-login-title">Creator Authentication</h2>
+      <label for="admin-passphrase">PASSPHRASE</label>
+      <input id="admin-passphrase" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+      <p id="admin-login-status" role="status">AUTHENTICATION REQUIRED</p>
+      <button class="admin-action admin-primary" type="submit">VERIFY CREDENTIAL</button>
+    </form>
+  </div>
+  <div id="admin-console-modal" class="modal admin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-console-title">
+    <div class="admin-panel admin-console-panel">
+      <div class="modal-heading">
+        <div><span class="eyebrow">RESTRICTED ACCESS · PID CONTROL</span><h2 id="admin-console-title">CREATOR OVERRIDE <small>// ADMIN CONSOLE</small></h2></div>
+        <button class="close-button" type="button" data-close="admin-console-modal" aria-label="Close admin console">×</button>
+      </div>
+      <section class="admin-section" aria-label="Resource grants">
+        <h3>RESOURCE OVERRIDE</h3>
+        <div class="admin-button-row">
+          <button id="admin-grant-gems" class="admin-action" type="button">+10,000 GEMS</button>
+          <button id="admin-grant-dust" class="admin-action" type="button">+5,000 STARLIGHT DUST</button>
+          <button id="admin-refill-reset" class="admin-action" type="button">REFILL STAMINA & RESET BOSS 1H COOLDOWN</button>
+        </div>
+      </section>
+      <section class="admin-section" aria-label="Character and weapon unlocks">
+        <h3>ROSTER & SIGNATURE WEAPONS</h3>
+        <label for="admin-character-select">CHARACTER</label>
+        <div class="admin-control-row">
+          <select id="admin-character-select" aria-label="Select character"></select>
+          <button id="admin-unlock-character" class="admin-action" type="button">UNLOCK</button>
+          <button id="admin-awaken-character" class="admin-action" type="button">+1 AWAKEN</button>
+        </div>
+        <label for="admin-weapon-select">SIGNATURE WEAPON</label>
+        <div class="admin-control-row">
+          <select id="admin-weapon-select" aria-label="Select signature weapon"></select>
+          <button id="admin-grant-weapon" class="admin-action" type="button">GRANT WEAPON</button>
+        </div>
+      </section>
+      <section class="admin-section" aria-label="Showcase controls">
+        <h3>SHOWCASE CONTROLS</h3>
+        <div class="admin-button-row">
+          <button id="admin-force-secret" class="admin-action admin-toggle" type="button" aria-pressed="false">FORCE NEXT: SECRET</button>
+          <button id="admin-force-error" class="admin-action admin-toggle" type="button" aria-pressed="false">FORCE NEXT: ERROR</button>
+          <button id="admin-creator-badge" class="admin-action admin-toggle" type="button" aria-pressed="false">CREATOR BADGE · DISABLED</button>
+        </div>
+        <p id="admin-force-status" class="admin-status" role="status">NO FORCED RARITY</p>
+      </section>
+      <p class="admin-disclaimer">Changes are saved to this Season 1 profile and included in its integrity checksum.</p>
+    </div>
+  </div>
+  <div id="pvp-modal" class="modal pvp-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pvp-title">
+    <div class="pvp-panel">
+      <header class="pvp-header">
+        <div><span class="eyebrow">REAL-TIME · PEER-TO-PEER · 4v4</span><h2 id="pvp-title">PVP ARENA <small>TACTICAL DUEL</small></h2></div>
+        <div class="pvp-rating-box"><span>RATING</span><b id="pvp-rating">1,000</b><small id="pvp-reward-cap">5/5 DAILY WINS</small></div>
+        <button id="pvp-close" class="close-button" type="button" aria-label="Close PvP Arena">×</button>
+      </header>
+      <section id="pvp-lobby" class="pvp-lobby">
+        <div class="pvp-setup-copy"><span class="eyebrow">PRE-BATTLE · SELECT FIVE</span><p>Pick five owned Waifus. Your first two are Frontline; the remaining three are Backline. Both sides ban one unit before combat.</p></div>
+        <div id="pvp-roster-grid" class="pvp-roster-grid"></div>
+        <div class="pvp-lobby-actions">
+          <button id="pvp-create-room" class="pvp-action pvp-primary" type="button">CREATE ROOM</button>
+          <div class="pvp-join-controls"><input id="pvp-room-input" type="text" maxlength="11" autocomplete="off" spellcheck="false" aria-label="Room code" placeholder="ASTRA-ABCDE"><button id="pvp-join-room" class="pvp-action" type="button">JOIN BATTLE</button></div>
+          <button id="pvp-practice" class="pvp-action pvp-bot" type="button">PRACTICE VS BOT</button>
+        </div>
+        <p id="pvp-status" class="pvp-status" role="status">Select five characters to enter the Arena.</p>
+      </section>
+      <section id="pvp-connection" class="pvp-connection hidden">
+        <span class="eyebrow">ROOM SIGNAL · WEBRTC DATA CHANNEL</span>
+        <div class="pvp-room-code"><b id="pvp-room-code">ASTRA-ABCDE</b><button id="pvp-copy-code" class="pvp-action" type="button">COPY CODE</button></div>
+        <p id="pvp-connection-status" role="status">Waiting for an opponent to join...</p>
+      </section>
+      <section id="pvp-ban-phase" class="pvp-phase hidden">
+        <div class="pvp-phase-heading"><div><span class="eyebrow">PHASE 01 · BAN / PICK</span><h3>BAN ONE ENEMY WAIFU</h3></div><div class="pvp-clock"><b id="pvp-ban-clock">15</b><small>SECONDS</small></div></div>
+        <p id="pvp-ban-instruction" class="pvp-status">Choose one opponent to ban. A random ban is assigned when time expires.</p>
+        <div id="pvp-ban-grid" class="pvp-ban-grid"></div>
+        <p id="pvp-ban-status" class="pvp-status"></p>
+      </section>
+      <section id="pvp-battle" class="pvp-battle hidden">
+        <div class="pvp-phase-heading"><div><span class="eyebrow">PHASE 02 · TACTICAL COMBAT</span><h3 id="pvp-turn-label">TURN 1</h3></div><div class="pvp-clock"><b id="pvp-turn-clock">20</b><small>SECONDS</small></div></div>
+        <div id="pvp-anomaly" class="pvp-anomaly hidden"></div>
+        <div id="pvp-callout" class="pvp-callout" aria-live="polite"></div>
+        <div class="pvp-battlefield">
+          <section class="pvp-side pvp-local-side" aria-label="Your team"><div class="pvp-side-heading"><b id="pvp-local-name">YOUR TEAM</b><span id="pvp-local-sp">SKILL POINTS · 3/5</span></div><div id="pvp-local-team" class="pvp-units"></div><div id="pvp-local-emote" class="pvp-emote-bubble"></div></section>
+          <div class="pvp-versus">VS</div>
+          <section class="pvp-side pvp-enemy-side" aria-label="Opponent team"><div class="pvp-side-heading"><b id="pvp-enemy-name">OPPONENT</b><span id="pvp-enemy-sp">SKILL POINTS · 3/5</span></div><div id="pvp-enemy-team" class="pvp-units"></div><div id="pvp-enemy-emote" class="pvp-emote-bubble"></div></section>
+        </div>
+        <div class="pvp-command-panel"><div class="pvp-selected-unit"><span>ACTIVE UNIT</span><b id="pvp-active-name">Select a Waifu</b><small id="pvp-active-skill">Choose a character and target.</small></div><div id="pvp-commands" class="pvp-commands"><button id="pvp-basic" class="pvp-action" type="button">BASIC STRIKE <small>+1 SP · +25 ENERGY</small></button><button id="pvp-skill" class="pvp-action" type="button">ELEMENTAL SKILL <small>−1 SP · AOE / SUPPORT</small></button><button id="pvp-guard" class="pvp-action" type="button">COUNTER STANCE <small>−1 SP · 70% GUARD</small></button><button id="pvp-ultimate" class="pvp-action pvp-ultimate" type="button">ULTIMATE BURST <small>100% ENERGY</small></button></div></div>
+        <div class="pvp-emote-row" aria-label="Quick emotes">
+          <button class="pvp-emote" data-emote="0" type="button"><img src="assets/images/error_1.png" alt=""><span>Gà thế!</span></button>
+          <button class="pvp-emote" data-emote="1" type="button"><img src="assets/images/error_2.png" alt=""><span>Out trình!</span></button>
+          <button class="pvp-emote" data-emote="2" type="button"><img src="assets/images/secret_1.png" alt=""><span>Bắt bài rồi!</span></button>
+          <button class="pvp-emote" data-emote="3" type="button"><img src="assets/images/secret_2.png" alt=""><span>Hên thôi!</span></button>
+          <button class="pvp-emote" data-emote="4" type="button"><img src="assets/images/error_shaula_scorpion.gif" alt=""><span>Toang rồi...</span></button>
+        </div>
+        <ol id="pvp-battle-log" class="pvp-battle-log" aria-live="polite"></ol>
+        <div id="pvp-match-result" class="pvp-match-result hidden" role="status"></div>
+        <div id="pvp-ultimate-cutin" class="pvp-ultimate-cutin hidden" aria-hidden="true"><span>ULTIMATE BURST</span><b id="pvp-cutin-name"></b></div>
+      </section>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="data.js?v=6"></script>
+  <script src="artGenerator.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
+  <script src="game.js?v=13"></script>
+</body>
+</html>

@@ -1,0 +1,747 @@
+(() => {
+  'use strict';
+  const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules}=window.GACHA_DATA;
+  const byRarity=Object.fromEntries(['R','SR','SSR','SECRET','ERROR'].map(r=>[r,characters.filter(c=>c.rarity===r)]));
+  const worldBossCharacters=characters.filter(character=>['SSR','SECRET','ERROR'].includes(character.rarity));
+  const SAVE_KEY='waifu_gacha_s1_verified',CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=4*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000;
+  const PVP_BAN_MS=15000,PVP_TURN_MS=20000,PVP_DAILY_WIN_CAP=5;
+  const defaults={gems:1600,dust:200,pity:0,errorPity:0,bannerId:banners[0].id,collection:{},progression:{},dailyClaimDate:'',expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:MAX_STAMINA,staminaUpdatedAt:Date.now(),clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',playerId:'',unlockedWeapons:[],equippedWeapons:{},worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',creatorBadge:false,forceNextRarity:'',pvpRating:1000,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatchIds:[],redeemedGiftcodes:[]};
+  let integrityViolation=false;
+  let adminAuthenticated=false,logoTapTimes=[];
+  const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
+  const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
+  let state=loadState(),currentPull=[],busy=false,activeFilter='ALL',toastTimer=0,inspectingId=null,selectedRaidStage=1,raidBattle=null,worldBossBattle=null,raidResultMessage='',lastFarmUiRefresh=0,expeditionClaimed=false;
+  let phase='idle',cutsceneStarted=0,cutsceneBest='R',cutsceneHasSecret=false,cutsceneHasError=false,cutsceneStage=0,secretRevealTimer=0,revealTimer=0,revealRun=0,fakeoutDone=false,errorGlitchStarted=0,climaxStarted=false;
+  let meteorColor='#55a9ff',lastTrail=0,impactDone=false,errorCanvasSnapshot=null;
+  const $=s=>document.querySelector(s);
+  const boundParallaxContainers=new WeakSet();
+  function setCharacterImage(image,character){image.onerror=null;if(character.fallbackImage){let fallbackUsed=false;image.onerror=()=>{if(!fallbackUsed){fallbackUsed=true;image.src=character.fallbackImage;return}image.onerror=null;console.error(`Portrait fallback failed for ${character.name}: ${character.fallbackImage}`)}}image.src=character.image}
+  function decorateMotionPortrait(image,character,frame=image.parentElement){
+    const highTier=character.rarity==='SECRET'||character.rarity==='ERROR';
+    image.classList.toggle('live2d-portrait',highTier);
+    image.classList.toggle('shaula-live2d',character.id==='error-3');
+    image.dataset.rarity=highTier?character.rarity:'';
+    if(!frame)return;
+    frame.classList.remove('live2d-secret-frame','live2d-error-frame','shaula-live2d-frame');
+    frame.classList.remove('shaula-scorpion-frame');
+    if(character.id!=='error-3')frame.querySelectorAll('.live2d-energy').forEach(layer=>layer.remove());
+    if(!highTier){frame.classList.remove('live2d-frame');frame.querySelectorAll('.live2d-foil,.live2d-energy').forEach(layer=>layer.remove());return}
+    frame.classList.add('live2d-frame',`live2d-${character.rarity.toLowerCase()}-frame`);
+    if(character.id==='error-3'){frame.classList.add('shaula-live2d-frame','shaula-scorpion-frame')}
+    if(!frame.querySelector('.live2d-foil')){const foil=document.createElement('span');foil.className='live2d-foil';foil.setAttribute('aria-hidden','true');frame.append(foil)}
+    if(character.id==='error-3'&&!frame.querySelector('.live2d-energy')){const energy=document.createElement('span');energy.className='live2d-energy';energy.setAttribute('aria-hidden','true');frame.append(energy)}
+  }
+  function bindPortraitParallax(container){
+    if(!container||boundParallaxContainers.has(container))return;
+    boundParallaxContainers.add(container);
+    container.addEventListener('pointermove',event=>{container.querySelectorAll('img.live2d-portrait').forEach(image=>{const rect=image.getBoundingClientRect(),x=Math.max(-8,Math.min(8,(event.clientX-(rect.left+rect.width/2))*.035)),y=Math.max(-8,Math.min(8,(event.clientY-(rect.top+rect.height/2))*.035));image.style.setProperty('--parallax-x',`${x.toFixed(2)}px`);image.style.setProperty('--parallax-y',`${y.toFixed(2)}px`)})},{passive:true});
+    container.addEventListener('pointerleave',()=>container.querySelectorAll('img.live2d-portrait').forEach(image=>{image.style.setProperty('--parallax-x','0px');image.style.setProperty('--parallax-y','0px')}),{passive:true});
+  }
+  function initializePortraitMotion(){
+    document.querySelectorAll('.celestial-banner-tab .banner-tab-art img').forEach(image=>{const character=byRarity.SECRET.find(item=>image.src.endsWith(item.image.split('/').pop()));if(character)decorateMotionPortrait(image,character,image.parentElement)});
+    document.querySelectorAll('.error-banner-tab .error-thumb').forEach((frame,index)=>{const character=byRarity.ERROR[index],image=frame.querySelector('img');if(character&&image){setCharacterImage(image,character);decorateMotionPortrait(image,character,frame)}});
+    bindPortraitParallax($('.summon-art'));bindPortraitParallax($('#banner-selector'));bindPortraitParallax($('.inspector-art'));bindPortraitParallax($('.secret-content'));
+  }
+  const gemCount=$('#gem-count'),dustCount=$('#dust-count'),pityCount=$('#pity-count'),ownedCount=$('#owned-count');
+  const canvas=$('#effects'),ctx=canvas.getContext('2d',{alpha:true});
+  const pool=Array.from({length:190},()=>({active:false,x:0,y:0,vx:0,vy:0,life:0,maxLife:0,size:1,color:'#fff',kind:0}));
+  const shockPool=Array.from({length:6},()=>({active:false,x:0,y:0,radius:0,speed:0,life:0,maxLife:0,color:'#fff'}));
+  const boltPool=Array.from({length:4},()=>({active:false,life:0,maxLife:0,count:0,points:new Float32Array(44)}));
+  const glitchBars=Array.from({length:18},()=>({x:0,y:0,w:0,h:0,offset:0,color:0,label:'0x004F'}));
+  const stars=Array.from({length:130},()=>({x:Math.random(),y:Math.random(),size:.4+Math.random()*1.5,alpha:.22+Math.random()*.65,twinkle:Math.random()*6}));
+  let particleCursor=0;
+  let soundEnabled=true;
+  try{soundEnabled=localStorage.getItem('astra-gacha-sound')!=='off'}catch(error){console.warn('Could not read sound preference:',error)}
+  const audio={context:null,glitchNoise:null,distortion:null,master:null};
+  function renderSoundToggle(){const button=$('#sound-toggle');button.textContent=soundEnabled?'SOUND ON':'SOUND OFF';button.setAttribute('aria-pressed',String(soundEnabled));button.setAttribute('aria-label',soundEnabled?'Mute sound':'Enable sound')}
+  function toggleSound(){soundEnabled=!soundEnabled;renderSoundToggle();try{localStorage.setItem('astra-gacha-sound',soundEnabled?'on':'off')}catch(error){console.warn('Could not save sound preference:',error)}if(audio.master&&audio.context)audio.master.gain.setTargetAtTime(soundEnabled?.72:0,audio.context.currentTime,.025);if(soundEnabled)playTone(720,.09,'sine',.035,980)}
+  function createPlayerId(){return Math.random().toString(16).slice(2,6).toUpperCase().padEnd(4,'0')}
+  function randomWorldBossId(exclude=''){const pool=worldBossCharacters.filter(character=>character.id!==exclude);return pool[Math.floor(Math.random()*pool.length)].id}
+  function fnv1a(source){let hash=0x811c9dc5;for(let i=0;i<source.length;i++)hash=Math.imul(hash^source.charCodeAt(i),0x01000193)>>>0;return hash.toString(16).padStart(8,'0')}
+  function checksumCore(value){const awakeningLevels=Object.entries(value.progression&&typeof value.progression==='object'?value.progression:{}).map(([id,p])=>[id,p&&Number.isFinite(p.awakening)?p.awakening:0]).sort(([a],[b])=>a.localeCompare(b));return [value.gems,value.dust,value.pity,value.errorPity,awakeningLevels]}
+  function legacyChecksumFor(value){return fnv1a(JSON.stringify(checksumCore(value)))}
+  function checksumForV2(value){const unlocked=[...new Set(Array.isArray(value.unlockedWeapons)?value.unlockedWeapons.filter(id=>typeof id==='string'):[])].sort(),equipped=Object.entries(value.equippedWeapons&&typeof value.equippedWeapons==='object'?value.equippedWeapons:{}).sort(([a],[b])=>a.localeCompare(b)),boss=[value.worldBossId||'',value.worldBossRefreshAt||0,value.worldBossCooldownUntil||0,value.worldBossBattleUntil||0,value.worldBossBattleToken||''];return fnv1a(JSON.stringify([2,checksumCore(value),unlocked,equipped,boss]))}
+  function checksumForV3(value){const collection=Object.entries(value.collection&&typeof value.collection==='object'?value.collection:{}).sort(([a],[b])=>a.localeCompare(b)),unlocked=[...new Set(Array.isArray(value.unlockedWeapons)?value.unlockedWeapons.filter(id=>typeof id==='string'):[])].sort(),equipped=Object.entries(value.equippedWeapons&&typeof value.equippedWeapons==='object'?value.equippedWeapons:{}).sort(([a],[b])=>a.localeCompare(b)),boss=[value.worldBossId||'',value.worldBossRefreshAt||0,value.worldBossCooldownUntil||0,value.worldBossBattleUntil||0,value.worldBossBattleToken||''],admin=[value.stamina,value.staminaUpdatedAt,value.creatorBadge===true,value.forceNextRarity||''];return fnv1a(JSON.stringify([3,checksumCore(value),collection,unlocked,equipped,boss,admin]))}
+  function checksumForV4(value){const collection=Object.entries(value.collection&&typeof value.collection==='object'?value.collection:{}).sort(([a],[b])=>a.localeCompare(b)),unlocked=[...new Set(Array.isArray(value.unlockedWeapons)?value.unlockedWeapons.filter(id=>typeof id==='string'):[])].sort(),equipped=Object.entries(value.equippedWeapons&&typeof value.equippedWeapons==='object'?value.equippedWeapons:{}).sort(([a],[b])=>a.localeCompare(b)),boss=[value.worldBossId||'',value.worldBossRefreshAt||0,value.worldBossCooldownUntil||0,value.worldBossBattleUntil||0,value.worldBossBattleToken||''],admin=[value.stamina,value.staminaUpdatedAt,value.creatorBadge===true,value.forceNextRarity||''],pvp=[value.pvpRating,value.pvpRewardDate||'',value.pvpRewardedWins,Array.isArray(value.pvpRewardedMatchIds)?value.pvpRewardedMatchIds:[]];return fnv1a(JSON.stringify([4,checksumCore(value),collection,unlocked,equipped,boss,admin,pvp]))}
+  function checksumFor(value){const codes=[...new Set(Array.isArray(value.redeemedGiftcodes)?value.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()):[])].sort();return fnv1a(JSON.stringify([5,checksumForV4(value),codes]))}
+  function hasValidIntegrity(value){
+    if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.integrity!=='string')return false;
+    const extendedKeys=['unlockedWeapons','equippedWeapons','worldBossId','worldBossRefreshAt','worldBossCooldownUntil','worldBossBattleUntil','worldBossBattleToken'];
+    const legacy=value.integrityVersion===undefined&&!extendedKeys.some(key=>Object.prototype.hasOwnProperty.call(value,key))&&value.integrity===legacyChecksumFor(value);
+    const validV2=value.integrityVersion===2&&!Object.prototype.hasOwnProperty.call(value,'creatorBadge')&&!Object.prototype.hasOwnProperty.call(value,'forceNextRarity')&&value.integrity===checksumForV2(value);
+    const pvpSaveKeys=['pvpRating','pvpRewardDate','pvpRewardedWins','pvpRewardedMatchIds'];
+    const validV3=value.integrityVersion===3&&!pvpSaveKeys.some(key=>Object.prototype.hasOwnProperty.call(value,key))&&value.integrity===checksumForV3(value);
+    const validV4=value.integrityVersion===4&&!Object.prototype.hasOwnProperty.call(value,'redeemedGiftcodes')&&value.integrity===checksumForV4(value);
+    return value.integrityVersion===5&&value.integrity===checksumFor(value)||validV4||validV3||validV2||legacy
+  }
+  function freshState(){return {...defaults,collection:{},progression:{},expeditionSlots:['','',''],clearedRaidStages:[],unlockedWeapons:[],equippedWeapons:{},staminaUpdatedAt:Date.now(),playerId:`PID-${createPlayerId()}`,worldBossId:randomWorldBossId(),worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS}}
+  function loadState(){
+    let raw;
+    try{raw=localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not read saved game state:',error);return freshState()}
+    if(!raw)return freshState();
+    try{
+      const v=JSON.parse(raw);
+      if(!v||typeof v!=='object'){integrityViolation=true;return freshState()}
+      if(!hasValidIntegrity(v)){integrityViolation=true;return freshState()}
+      const collection={},progression={};
+      if(v.collection&&typeof v.collection==='object')for(const [id,count] of Object.entries(v.collection))if(Number.isFinite(count)&&count>0)collection[id]=Math.floor(count);
+      if(v.progression&&typeof v.progression==='object')for(const [id,p] of Object.entries(v.progression)){
+        if(!p||typeof p!=='object')continue;
+        progression[id]={level:Number.isFinite(p.level)?Math.max(1,Math.min(100,Math.floor(p.level))):1,awakening:Number.isFinite(p.awakening)?Math.max(0,Math.min(6,Math.floor(p.awakening))):0,shards:Number.isFinite(p.shards)?Math.max(0,Math.floor(p.shards)):0}
+      }
+      const expeditionSlots=Array.isArray(v.expeditionSlots)?v.expeditionSlots.slice(0,3).map(id=>collection[id]&&characters.some(c=>c.id===id)?id:''):[];
+      while(expeditionSlots.length<3)expeditionSlots.push('');
+      const savedBannerId=typeof v.bannerId==='string'?v.bannerId:typeof v.activeBanner==='string'?v.activeBanner:'';
+      const unlockedWeapons=Array.isArray(v.unlockedWeapons)?[...new Set(v.unlockedWeapons.filter(id=>weapons.some(weapon=>weapon.id===id)))]:[];
+      const equippedWeapons={};
+      if(v.equippedWeapons&&typeof v.equippedWeapons==='object')for(const [characterId,weaponId] of Object.entries(v.equippedWeapons))if(characters.some(character=>character.id===characterId)&&unlockedWeapons.includes(weaponId))equippedWeapons[characterId]=weaponId;
+      const worldBossId=worldBossCharacters.some(character=>character.id===v.worldBossId)?v.worldBossId:randomWorldBossId();
+      return {
+        gems:Number.isFinite(v.gems)?Math.max(0,v.gems):defaults.gems,
+        dust:Number.isFinite(v.dust)?Math.max(0,v.dust):defaults.dust,
+        pity:Number.isFinite(v.pity)?Math.max(0,Math.min(pityLimit,v.pity)):0,
+        errorPity:Number.isFinite(v.errorPity)?Math.max(0,Math.min(ERROR_PITY_LIMIT,v.errorPity)):0,
+        bannerId:['chrono','sovereign','serpent','chrono-eclipse','sovereigns-trial','serpent-wind'].includes(savedBannerId)?'celestial':banners.some(b=>b.id===savedBannerId)?savedBannerId:defaults.bannerId,
+        collection,progression,dailyClaimDate:typeof v.dailyClaimDate==='string'?v.dailyClaimDate:'',
+        expeditionSlots,expeditionLastClaimAt:Number.isFinite(v.expeditionLastClaimAt)&&v.expeditionLastClaimAt>0?v.expeditionLastClaimAt:0,
+        stamina:Number.isFinite(v.stamina)?Math.max(0,Math.min(MAX_STAMINA,Math.floor(v.stamina))):MAX_STAMINA,
+        staminaUpdatedAt:Number.isFinite(v.staminaUpdatedAt)?v.staminaUpdatedAt:Date.now(),
+        clearedRaidStages:Array.isArray(v.clearedRaidStages)?[...new Set(v.clearedRaidStages.filter(id=>riftStages.some(stage=>stage.id===id)))]:[],
+        raidLockUntil:Number.isFinite(v.raidLockUntil)?v.raidLockUntil:0,
+        raidBattleToken:typeof v.raidBattleToken==='string'?v.raidBattleToken:'',
+        playerId:typeof v.playerId==='string'&&/^PID-[0-9A-F]{4}$/.test(v.playerId)?v.playerId:`PID-${createPlayerId()}`,
+        unlockedWeapons,equippedWeapons,worldBossId,
+        worldBossRefreshAt:Number.isFinite(v.worldBossRefreshAt)&&v.worldBossRefreshAt>0?v.worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS,
+        worldBossCooldownUntil:Number.isFinite(v.worldBossCooldownUntil)?v.worldBossCooldownUntil:0,
+        worldBossBattleUntil:Number.isFinite(v.worldBossBattleUntil)?v.worldBossBattleUntil:0,
+        worldBossBattleToken:typeof v.worldBossBattleToken==='string'?v.worldBossBattleToken:'',
+        creatorBadge:v.creatorBadge===true,
+        forceNextRarity:v.forceNextRarity==='SECRET'||v.forceNextRarity==='ERROR'?v.forceNextRarity:'',
+        pvpRating:Number.isFinite(v.pvpRating)?Math.max(0,Math.min(100000,Math.floor(v.pvpRating))):defaults.pvpRating,
+        pvpRewardDate:typeof v.pvpRewardDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.pvpRewardDate)?v.pvpRewardDate:'',
+        pvpRewardedWins:Number.isFinite(v.pvpRewardedWins)?Math.max(0,Math.min(5,Math.floor(v.pvpRewardedWins))):0,
+        pvpRewardedMatchIds:Array.isArray(v.pvpRewardedMatchIds)?[...new Set(v.pvpRewardedMatchIds.filter(id=>typeof id==='string'))].slice(-50):[],
+        redeemedGiftcodes:Array.isArray(v.redeemedGiftcodes)?[...new Set(v.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()))]:[]
+      }
+    }catch(error){console.warn('Could not parse saved game state:',error);integrityViolation=true;return freshState()}
+  }
+  function save(){try{const payload={...state,integrityVersion:5,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload))}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
+  function saveToBase64(payload){
+    const bytes=new TextEncoder().encode(JSON.stringify(payload));let binary='';
+    for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+    return btoa(binary)
+  }
+  function decodeSaveTransfer(input){
+    const text=input.trim();if(!text)throw new Error('Paste a transfer code or raw save JSON first.');
+    if(text.length>5_000_000)throw new Error('The supplied save is too large to import.');
+    if(text.startsWith('{'))return text;
+    const compact=text.replace(/\s+/g,'');
+    if(!/^[A-Za-z0-9+/]*={0,2}$/.test(compact)||compact.length%4===1)throw new Error('This is not valid Base64 or raw save JSON.');
+    const binary=atob(compact.padEnd(Math.ceil(compact.length/4)*4,'='));
+    const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0));
+    return new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+  }
+  function exportSaveTransfer(){
+    syncStateFromStorage();
+    const payload={...state,integrityVersion:5,integrity:checksumFor(state)};
+    $('#save-export-code').value=saveToBase64(payload);
+    $('#save-transfer-status').textContent='Save exported with its verified integrity checksum.'
+  }
+  function importSaveTransfer(){
+    const status=$('#save-transfer-status');
+    try{
+      const raw=decodeSaveTransfer($('#save-import-code').value),payload=JSON.parse(raw);
+      if(!hasValidIntegrity(payload))throw new Error('Integrity check failed. The save is invalid or has been modified.');
+      localStorage.setItem(SAVE_KEY,raw);
+      status.textContent='Save verified. Reloading with the imported profile...';
+      window.location.reload()
+    }catch(error){
+      status.textContent=error instanceof SyntaxError?'The supplied text is not valid save JSON.':error.message;
+      if(!(error instanceof SyntaxError))console.warn('Save import rejected:',error)
+    }
+  }
+  function redeemGiftcode(){
+    const code=$('#giftcode-input').value.trim().toUpperCase(),status=$('#giftcode-status');
+    if(!code){status.textContent='Enter a giftcode to redeem.';return}
+    syncStateFromStorage();
+    if(code!=='GITHUB'){status.textContent='Giftcode not recognized.';return}
+    if(state.redeemedGiftcodes.includes(code)){status.textContent='GITHUB has already been redeemed on this save.';return}
+    state.redeemedGiftcodes.push(code);state.gems+=3000;state.dust+=1000;save();renderResources();
+    status.textContent='GITHUB redeemed: +3,000 Gems and +1,000 Starlight Dust.';
+    showToast('Migration reward claimed: +3,000 Gems and +1,000 Starlight Dust.')
+  }
+  function syncStateFromStorage(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const latest=loadState();state=latest;if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}return true}catch(error){console.warn('Could not synchronize saved game state:',error);return false}}
+  function showIntegrityWarning(){$('#integrity-warning').textContent='SYSTEM INTEGRITY VIOLATION: TAMPERED SAVE RESET';$('#integrity-warning').classList.remove('hidden')}
+  function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
+  function utcDay(){return new Date().toISOString().slice(0,10)}
+  function renderDailyClaim(){const button=$('#daily-claim'),claimed=state.dailyClaimDate===utcDay(),remaining=new Date();remaining.setUTCHours(24,0,0,0);const seconds=Math.max(0,Math.ceil((remaining.getTime()-Date.now())/1000)),hours=String(Math.floor(seconds/3600)).padStart(2,'0'),minutes=String(Math.floor(seconds%3600/60)).padStart(2,'0');button.disabled=claimed;button.classList.toggle('claimed',claimed);button.querySelector('b').textContent=claimed?'CLAIMED':'DAILY CLAIM';button.querySelector('small').textContent=claimed?`RESET IN ${hours}H ${minutes}M`:'READY TO CLAIM'}
+  function weaponById(id){return weapons.find(weapon=>weapon.id===id)||null}
+  function equippedWeapon(characterId){return weaponById(state.equippedWeapons[characterId])}
+  function characterStats(character){const progression=progressionFor(character.id),levelMultiplier=1+(progression.level-1)*.025,awakeningMultiplier=1+progression.awakening*.15,weapon=equippedWeapon(character.id),atk=Math.floor(character.baseStats.atk*levelMultiplier*awakeningMultiplier)+(weapon?weapon.atk:0),hp=Math.floor(character.baseStats.hp*levelMultiplier*awakeningMultiplier)+(weapon?weapon.hp:0),spd=Math.floor(character.baseStats.spd*levelMultiplier*awakeningMultiplier),signature=!!(weapon&&weapon.signature&&weapon.characterId===character.id);return {atk,hp,spd,power:Math.floor((atk+hp+spd)*(signature?1.35:1)),awakening:progression.awakening,weapon,signature}}
+  function ownedCharacters(){return characters.filter(character=>state.collection[character.id])}
+  function expeditionTeam(){return state.expeditionSlots.map(id=>characters.find(character=>character.id===id)).filter(Boolean)}
+  function expeditionReward(team,cycles){if(!team.length||cycles<1)return {gems:0,dust:0};const power=team.reduce((total,character)=>total+characterStats(character).power,0),awakening=team.reduce((total,character)=>total+characterStats(character).awakening,0),rarityAverage=team.reduce((total,character)=>total+(character.rarity==='ERROR'?6:character.rarity==='SECRET'?3:1),0)/team.length,multiplier=rarityAverage*(1+awakening*.12);return {gems:Math.floor(Math.max(5,power/150*multiplier))*cycles,dust:Math.floor(Math.max(10,power/70*multiplier))*cycles}}
+  function updateStamina(now=Date.now()){if(state.stamina>=MAX_STAMINA){state.stamina=MAX_STAMINA;state.staminaUpdatedAt=now;return}const elapsed=Math.max(0,now-state.staminaUpdatedAt),recovered=Math.floor(elapsed/STAMINA_REGEN_MS);if(recovered){state.stamina=Math.min(MAX_STAMINA,state.stamina+recovered);state.staminaUpdatedAt+=recovered*STAMINA_REGEN_MS;if(state.stamina===MAX_STAMINA)state.staminaUpdatedAt=now;save()}}
+  function autoSquad(){return ownedCharacters().sort((a,b)=>characterStats(b).power-characterStats(a).power).slice(0,4)}
+  function unlockedStage(stageId){return stageId===1||state.clearedRaidStages.includes(stageId-1)}
+  function renderExpeditionSlots(){const container=$('#expedition-slots'),teamIds=state.expeditionSlots,active=!!state.expeditionLastClaimAt;container.replaceChildren();ownedCharacters().forEach(character=>{const button=document.createElement('button'),portrait=document.createElement('img'),name=document.createElement('span'),rank=progressionFor(character.id).awakening,slot=teamIds.indexOf(character.id);button.type='button';button.className=`expedition-character${slot>=0?' selected':''}`;button.dataset.character=character.id;button.disabled=active;button.setAttribute('aria-pressed',String(slot>=0));button.setAttribute('aria-label',`${character.name}, ${character.rarity}${rank?`, Awakening ${rank}`:''}${slot>=0?`, slot ${slot+1}`:''}`);button.style.setProperty('--rarity-color',rarityColor(character.rarity));setCharacterImage(portrait,character);portrait.alt='';name.textContent=character.name;button.append(portrait);if(rank){const awakening=document.createElement('b');awakening.className='expedition-awakening';awakening.textContent=`A${rank}`;button.append(awakening)}if(slot>=0){const slotBadge=document.createElement('i');slotBadge.className='expedition-slot-number';slotBadge.textContent=String(slot+1);button.append(slotBadge)}button.append(name);container.append(button)});$('#expedition-deploy').textContent=active?'FORFEIT & CHANGE TEAM':'START EXPEDITION'}
+  function renderRaidStages(){const container=$('#raid-stage-list');container.replaceChildren();riftStages.forEach(stage=>{const button=document.createElement('button'),cleared=state.clearedRaidStages.includes(stage.id),locked=!unlockedStage(stage.id);button.type='button';button.className='raid-stage'+(stage.id===selectedRaidStage?' active':'')+(cleared?' cleared':'');button.dataset.stage=String(stage.id);button.disabled=locked;button.innerHTML=`<span>STAGE ${stage.id}</span><b>${escapeHtml(stage.name)}</b><small>${cleared?'CLEARED · REPEAT':locked?'LOCKED':`${stage.recommendedPower.toLocaleString()} POWER`}</small>`;container.append(button)})}
+  function renderRaidSquad(){const team=autoSquad(),power=team.reduce((total,character)=>total+characterStats(character).power,0),stage=riftStages.find(item=>item.id===selectedRaidStage);$('#raid-squad-power').textContent=power.toLocaleString();$('#raid-power-note').textContent=team.length?`${team.length} / 4 deployed`:'Summon a Waifu to deploy';$('#raid-stage-name').textContent=`Stage ${stage.id}: ${stage.name}`;$('#raid-recommended').textContent=stage.recommendedPower.toLocaleString();$('#raid-battle-squad').replaceChildren();team.forEach((character,index)=>{const unit=document.createElement('div'),image=document.createElement('img');unit.className='raid-unit';unit.style.setProperty('--unit-index',String(index));setCharacterImage(image,character);image.alt=character.name;unit.title=`${character.name} · ${characterStats(character).power.toLocaleString()} power`;unit.append(image);$('#raid-battle-squad').append(unit)});return {team,power,stage}}
+  function updateExpeditionStatus(now=Date.now()){const team=expeditionTeam(),elapsed=state.expeditionLastClaimAt?Math.max(0,Math.min(EXPEDITION_MAX_MS,now-state.expeditionLastClaimAt)):0,cycles=Math.min(EXPEDITION_MAX_MS/EXPEDITION_CYCLE_MS,Math.floor(elapsed/EXPEDITION_CYCLE_MS)),left=cycles?0:Math.max(0,EXPEDITION_CYCLE_MS-elapsed),reward=expeditionReward(team,Math.max(1,cycles)),status=$('#expedition-status');if(!team.length){status.textContent='Assign at least one owned character to begin.';$('#expedition-estimate').textContent='';$('#expedition-claim').disabled=true;return}if(!state.expeditionLastClaimAt){status.textContent=`${team.length} character${team.length===1?'':'s'} assigned · deploy to start your first 30-second cycle.`;$('#expedition-estimate').textContent='';$('#expedition-claim').disabled=true;return}status.textContent=cycles?`${cycles} cycle${cycles===1?'':'s'} ready to claim · team locked until claim or forfeit.`:`Next reward cycle in ${Math.ceil(left/1000)}s`;$('#expedition-estimate').textContent=cycles?`Available: +${reward.gems.toLocaleString()} Gems · +${reward.dust.toLocaleString()} Dust`:`Per cycle: +${reward.gems.toLocaleString()} Gems · +${reward.dust.toLocaleString()} Dust`;$('#expedition-claim').disabled=cycles<1}
+  function renderFarm(){updateStamina();renderExpeditionSlots();renderRaidStages();renderRaidSquad();renderWorldBoss();updateFarmTimers()}
+  function updateFarmTimers(){const now=Date.now();renderDailyClaim();updateStamina(now);$('#raid-stamina').textContent=`${state.stamina} / ${MAX_STAMINA}`;$('#stamina-timer').textContent=state.stamina>=MAX_STAMINA?'READY':`+1 IN ${Math.ceil((STAMINA_REGEN_MS-(now-state.staminaUpdatedAt))/1000)}s`;updateExpeditionStatus(now);updateWorldBossStatus(now);const team=autoSquad(),power=team.reduce((total,character)=>total+characterStats(character).power,0),stage=riftStages.find(item=>item.id===selectedRaidStage),stageLocked=!unlockedStage(stage.id);$('#raid-squad-power').textContent=power.toLocaleString();$('#raid-power-note').textContent=team.length?`${team.length} / 4 deployed`:'Summon a Waifu to deploy';$('#raid-start').disabled=!!raidBattle||!team.length||state.stamina<RAID_STAMINA_COST||stageLocked;$('#raid-start').textContent=raidBattle?'BATTLE IN PROGRESS':`RAID · ${RAID_STAMINA_COST} STAMINA`;if(raidBattle)return;if(raidResultMessage){$('#raid-battle-status').textContent=raidResultMessage;return}if(!team.length)$('#raid-battle-status').textContent='Summon a Waifu before entering the Rift.';else if(stageLocked)$('#raid-battle-status').textContent='Clear the previous stage to unlock this encounter.';else if(power<stage.recommendedPower)$('#raid-battle-status').textContent='Power is below recommendation; victory is not guaranteed.'}
+  function claimDaily(){syncStateFromStorage();if(state.dailyClaimDate===utcDay())return;state.dailyClaimDate=utcDay();state.gems+=1600;state.dust+=800;save();renderResources();showToast('Daily claim: +1,600 Gems and +800 Starlight Dust.');playTone(720,.18,'triangle',.04,1120)}
+  function floatReward(text,target='.expedition-panel'){const item=document.createElement('span');item.className='resource-float';item.textContent=text;$(target).append(item);window.setTimeout(()=>item.remove(),1500)}
+  function toggleExpeditionCharacter(id){syncStateFromStorage();if(state.expeditionLastClaimAt){showToast('Claim your Expedition rewards or forfeit progress before changing the team.');renderExpeditionSlots();return}if(!state.collection[id])return;const slots=[...state.expeditionSlots],selectedIndex=slots.indexOf(id);if(selectedIndex>=0)slots[selectedIndex]='';else{const openSlot=slots.indexOf('');if(openSlot<0){showToast('Expeditions support up to three characters.');return}slots[openSlot]=id}state.expeditionSlots=slots;save();renderExpeditionSlots();updateExpeditionStatus()}
+  function deployExpedition(){syncStateFromStorage();if(state.expeditionLastClaimAt){if(!window.confirm('Forfeit all unclaimed Expedition progress and unlock the team?'))return;state.expeditionLastClaimAt=0;save();renderExpeditionSlots();updateExpeditionStatus();showToast('Unclaimed Expedition progress forfeited. Edit your team, then start again.');return}const slots=[...state.expeditionSlots],selected=slots.filter(Boolean);if(!selected.length){showToast('Assign at least one owned Waifu first.');return}if(new Set(selected).size!==selected.length){showToast('Each Expedition slot needs a unique Waifu.');return}state.expeditionLastClaimAt=Date.now();save();renderExpeditionSlots();updateFarmTimers();showToast('Expedition deployed. Rewards arrive every 30 seconds.')}
+  function claimExpedition(){if(expeditionClaimed)return;syncStateFromStorage();const now=Date.now(),elapsed=state.expeditionLastClaimAt?Math.max(0,Math.min(EXPEDITION_MAX_MS,now-state.expeditionLastClaimAt)):0,cycles=Math.min(EXPEDITION_MAX_MS/EXPEDITION_CYCLE_MS,Math.floor(elapsed/EXPEDITION_CYCLE_MS));if(!state.expeditionLastClaimAt||cycles<1)return;const reward=expeditionReward(expeditionTeam(),cycles);if(!reward.gems&&!reward.dust)return;expeditionClaimed=true;state.expeditionLastClaimAt=now;state.gems+=reward.gems;state.dust+=reward.dust;save();expeditionClaimed=false;renderResources();updateFarmTimers();floatReward(`+${reward.gems} ✧  +${reward.dust} ✦`);showToast(`Expedition claimed: +${reward.gems} Gems and +${reward.dust} Dust.`);playTone(820,.22,'triangle',.045,1280)}
+  function spawnRaidDamage(){const arena=$('#raid-arena'),number=document.createElement('span');number.className='raid-damage-number';number.textContent=`-${Math.max(120,Math.floor(raidBattle.damagePerSecond*.45)).toLocaleString()}`;number.style.left=`${50+Math.random()*27-13}%`;number.style.top=`${35+Math.random()*28}%`;$('#raid-damage-layer').append(number);window.setTimeout(()=>number.remove(),850);arena.classList.remove('skill-hit');void arena.offsetWidth;arena.classList.add('skill-hit')}
+  function beginRaid(){syncStateFromStorage();updateStamina();if(state.raidLockUntil>Date.now()){showToast('A Rift Raid is already being resolved in another tab.');return}const {team,power,stage}=renderRaidSquad();if(raidBattle||!team.length||state.stamina<RAID_STAMINA_COST||!unlockedStage(stage.id)){updateFarmTimers();showToast(state.stamina<RAID_STAMINA_COST?'Not enough Stamina for a raid.':'The raid squad is not ready.');return}raidResultMessage='';state.stamina-=RAID_STAMINA_COST;state.staminaUpdatedAt=Date.now();state.raidLockUntil=Date.now()+14000;state.raidBattleToken=`${Date.now()}-${createPlayerId()}`;save();const attack=team.reduce((sum,character)=>sum+characterStats(character).atk,0),damagePerSecond=Math.max(90,attack*1.5),maxHp=stage.recommendedPower*3.5,duration=Math.max(3000,Math.min(13000,maxHp/damagePerSecond*1000)),won=power>=stage.recommendedPower;raidBattle={stage,power,team,startedAt:performance.now(),duration,damagePerSecond,maxHp,won,lastDamageAt:0,token:state.raidBattleToken};$('#raid-arena').classList.add('battle-active');$('#raid-arena').classList.remove('battle-victory','battle-defeat');$('#raid-damage-layer').replaceChildren();$('#raid-boss-hp-fill').style.transform='scaleX(1)';$('#raid-boss-hp-label').textContent='BOSS INTEGRITY';$('#raid-battle-status').textContent=`${stage.name} engaged · Auto-squad power ${power.toLocaleString()}.`;updateFarmTimers();playTone(90,.34,'sawtooth',.07,38)}
+  function completeRaid(){const battle=raidBattle;if(!battle)return;raidBattle=null;syncStateFromStorage();if(state.raidBattleToken!==battle.token){raidResultMessage='Raid result already synchronized from another tab.';updateFarmTimers();return}const arena=$('#raid-arena');arena.classList.remove('battle-active');arena.classList.add(battle.won?'battle-victory':'battle-defeat');state.raidLockUntil=0;state.raidBattleToken='';if(!battle.won){raidResultMessage=`Defeat · The ${battle.stage.name} repelled the squad. Upgrade or awaken characters and retry.`;save();$('#raid-battle-status').textContent=raidResultMessage;$('#raid-boss-hp-label').textContent='BOSS SURVIVED';showToast('Raid failed. Your Stamina was spent; strengthen your squad and try again.');updateFarmTimers();return}const cleared=state.clearedRaidStages.includes(battle.stage.id),rewardScale=Math.max(.75,Math.min(2,battle.power/battle.stage.recommendedPower)),gems=Math.floor((cleared?battle.stage.repeatGems:battle.stage.firstGems)*rewardScale),dust=Math.floor(battle.stage.dust*rewardScale);state.gems+=gems;state.dust+=dust;if(!cleared)state.clearedRaidStages.push(battle.stage.id);save();renderResources();renderRaidStages();raidResultMessage=`VICTORY · +${gems.toLocaleString()} Gems · +${dust.toLocaleString()} Starlight Dust${cleared?'':' · FIRST CLEAR BONUS!'}`;$('#raid-battle-status').textContent=raidResultMessage;$('#raid-boss-hp-label').textContent='BOSS DEFEATED';$('#raid-boss-hp-fill').style.transform='scaleX(0)';showToast(`Raid victory: +${gems} Gems and +${dust} Starlight Dust.`);floatReward(`RAID +${gems} ✧ +${dust} ✦`,'.raid-panel');playTone(440,.28,'triangle',.06,880);updateFarmTimers()}
+  function updateRaidBattle(now){if(!raidBattle)return;const elapsed=Math.max(0,now-raidBattle.startedAt),progress=Math.min(1,elapsed/raidBattle.duration),remaining=raidBattle.won?1-progress:1-progress*.82;$('#raid-boss-hp-fill').style.transform=`scaleX(${remaining})`;if(elapsed-raidBattle.lastDamageAt>=520){raidBattle.lastDamageAt=elapsed;spawnRaidDamage()}if(progress>=1)completeRaid()}
+  function formatCooldown(milliseconds){const seconds=Math.ceil(Math.max(0,milliseconds)/1000),hours=Math.floor(seconds/3600),minutes=String(Math.floor(seconds%3600/60)).padStart(2,'0'),remainder=String(seconds%60).padStart(2,'0');return `${hours}H ${minutes}M ${remainder}S`}
+  function renderWorldBoss(){const boss=worldBossCharacters.find(character=>character.id===state.worldBossId)||worldBossCharacters[0],portrait=$('#world-boss-portrait'),squad=$('#world-boss-squad');setCharacterImage(portrait,boss);portrait.alt=boss.name;$('#world-boss-heading').textContent=boss.name;$('#world-boss-title').textContent=boss.title;$('#world-boss-stage').style.setProperty('--boss-color',rarityColor(boss.rarity));squad.replaceChildren();autoSquad().forEach((character,index)=>{const unit=document.createElement('div'),image=document.createElement('img');unit.className='world-boss-unit';unit.style.setProperty('--unit-index',String(index));unit.title=character.name;setCharacterImage(image,character);image.alt=character.name;unit.append(image);squad.append(unit)});const maxHp=worldBossBattle?worldBossBattle.maxHp:1000000+autoSquad().reduce((sum,character)=>sum+characterStats(character).power,0)*250;$('#world-boss-hp-fill').style.transform=worldBossBattle?'scaleX(1)':'scaleX(1)';$('#world-boss-hp-label').textContent=`${maxHp.toLocaleString()} HP · ANOMALY INTEGRITY`;$('#world-boss-stage').classList.toggle('battle-active',!!worldBossBattle)}
+  function updateWorldBossStatus(now=Date.now()){
+    if(state.worldBossRefreshAt&&now>=state.worldBossRefreshAt&&state.worldBossBattleUntil<=now){
+      state.worldBossId=randomWorldBossId(state.worldBossId);
+      state.worldBossRefreshAt=now+WORLD_BOSS_COOLDOWN_MS;
+      if(state.worldBossCooldownUntil<=now)state.worldBossCooldownUntil=0;
+      save();
+      renderWorldBoss()
+    }
+    const remaining=Math.max(0,state.worldBossCooldownUntil-now),remoteBattle=state.worldBossBattleUntil>now&&!worldBossBattle,hasSquad=autoSquad().length>0,button=$('#world-boss-start');
+    if(worldBossBattle){$('#world-boss-cooldown').textContent='BATTLE IN PROGRESS';$('#world-boss-status').textContent='Your squad is breaking the anomaly barrier.';button.textContent='BOSS BATTLE IN PROGRESS'}
+    else if(remoteBattle){$('#world-boss-cooldown').textContent='SQUAD DEPLOYED IN ANOTHER TAB';$('#world-boss-status').textContent='This World Boss encounter is already being resolved.';button.textContent='BATTLE IN PROGRESS'}
+    else if(remaining){$('#world-boss-cooldown').textContent=`NEXT ENCOUNTER IN ${formatCooldown(remaining)}`;$('#world-boss-status').textContent='The anomaly is regenerating. Your cooldown is shared across tabs.';button.textContent='ANOMALY COOLDOWN'}
+    else if(!hasSquad){$('#world-boss-cooldown').textContent='BOSS READY';$('#world-boss-status').textContent='Summon a Waifu before deploying a World Boss squad.';button.textContent='SQUAD REQUIRED'}
+    else{$('#world-boss-cooldown').textContent='BOSS READY';$('#world-boss-status').textContent='A corrupted signal awaits your squad.';button.textContent='FIGHT WORLD BOSS'}
+    button.disabled=!!worldBossBattle||remoteBattle||remaining>0||!hasSquad
+  }
+  function spawnWorldBossDamage(){const number=document.createElement('span');number.className='world-boss-damage';number.textContent=`-${Math.max(1000,Math.floor(worldBossBattle.maxHp/worldBossBattle.duration*480))}`;number.style.left=`${45+Math.random()*32}%`;number.style.top=`${38+Math.random()*24}%`;$('#world-boss-damage-layer').append(number);window.setTimeout(()=>number.remove(),850)}
+  function rollWorldBossWeapon(){const roll=Math.random()*100,rarity=roll<60?'R':roll<85?'SR':roll<97?'SSR':'SIGNATURE',pool=weapons.filter(weapon=>rarity==='SIGNATURE'?weapon.signature:!weapon.signature&&weapon.rarity===rarity);return pool[Math.floor(Math.random()*pool.length)]}
+  function showWeaponDrop(weapon,duplicate){const panel=$('.weapon-drop-panel'),signature=!!weapon.signature;panel.style.setProperty('--weapon-rarity',rarityColor(weapon.rarity));$('#weapon-drop-rarity').textContent=signature?`SIGNATURE ${weapon.rarity} WEAPON`:`${weapon.rarity} WEAPON`;$('#weapon-drop-name').textContent=weapon.name;$('#weapon-drop-description').textContent=weapon.passive;$('#weapon-drop-extra').textContent=duplicate?'Duplicate converted into +200 Gems.':signature?'A matching bearer unlocks its +35% Signature Passive.':'Added to your Weapon Inventory.';openModal('weapon-drop-modal')}
+  function completeWorldBoss(){const battle=worldBossBattle;if(!battle)return;worldBossBattle=null;syncStateFromStorage();if(state.worldBossBattleToken!==battle.token){renderWorldBoss();updateFarmTimers();return}const now=Date.now(),gems=900+Math.floor(Math.random()*601),dust=450+Math.floor(Math.random()*401),weapon=rollWorldBossWeapon(),duplicate=state.unlockedWeapons.includes(weapon.id);state.gems+=gems+(duplicate?200:0);state.dust+=dust;if(!duplicate)state.unlockedWeapons.push(weapon.id);state.worldBossCooldownUntil=now+WORLD_BOSS_COOLDOWN_MS;state.worldBossRefreshAt=state.worldBossCooldownUntil;state.worldBossId=randomWorldBossId(battle.characterId);state.worldBossBattleUntil=0;state.worldBossBattleToken='';save();renderResources();renderWorldBoss();updateFarmTimers();showToast(`World Boss defeated: +${gems.toLocaleString()} Gems · +${dust.toLocaleString()} Dust.`);floatReward(`BOSS +${gems} ✧ +${dust} ✦`,'#world-boss-stage');showWeaponDrop(weapon,duplicate);playTone(620,.35,'triangle',.06,1320)}
+  function startWorldBoss(){syncStateFromStorage();updateWorldBossStatus();if($('#world-boss-start').disabled)return;const team=autoSquad(),boss=worldBossCharacters.find(character=>character.id===state.worldBossId);if(!team.length||!boss)return;const power=team.reduce((sum,character)=>sum+characterStats(character).power,0),now=Date.now(),maxHp=1000000+power*250,duration=12000;state.worldBossBattleUntil=now+15000;state.worldBossBattleToken=`${now}-${createPlayerId()}`;save();worldBossBattle={characterId:boss.id,team,startedAt:performance.now(),duration,maxHp,lastHitAt:0,token:state.worldBossBattleToken};$('#world-boss-stage').classList.add('battle-active');$('#world-boss-hp-fill').style.transform='scaleX(1)';$('#world-boss-status').textContent=`${boss.name} engaged · Top ${team.length} squad deployed.`;updateWorldBossStatus(now);playTone(105,.35,'sawtooth',.06,42)}
+  function updateWorldBossBattle(now){if(!worldBossBattle)return;const elapsed=Math.max(0,now-worldBossBattle.startedAt),progress=Math.min(1,elapsed/worldBossBattle.duration);$('#world-boss-hp-fill').style.transform=`scaleX(${1-progress})`;$('#world-boss-hp-label').textContent=`${Math.max(0,Math.floor(worldBossBattle.maxHp*(1-progress))).toLocaleString()} / ${worldBossBattle.maxHp.toLocaleString()} HP`;if(elapsed-worldBossBattle.lastHitAt>=450){worldBossBattle.lastHitAt=elapsed;spawnWorldBossDamage()}if(progress>=1)completeWorldBoss()}
+  function currentBanner(){return banners.find(b=>b.id===state.bannerId)||banners[0]}
+  function progressionFor(id){return state.progression[id]||{level:1,awakening:0,shards:0}}
+  function ensureProgression(id){if(!state.progression[id])state.progression[id]={level:1,awakening:0,shards:0};return state.progression[id]}
+  function characterDisplayName(id){const character=characters.find(item=>item.id===id);if(!character)return '???';return character.rarity==='ERROR'&&!state.collection[id]?`ANOMALY ${String(Number(id.split('-')[1])).padStart(2,'0')}`:character.name}
+  function renderBanner(){const banner=currentBanner(),area=$('.summon-area');area.style.setProperty('--banner-a',banner.colors[0]);area.style.setProperty('--banner-b',banner.colors[1]);area.classList.toggle('error-banner-active',banner.id==='corruption');area.classList.toggle('celestial-banner-active',banner.id==='celestial');$('#active-banner-label').textContent=banner.name;$('#banner-headline').textContent=banner.headline;$('#banner-tagline').textContent=banner.tagline;const names=banner.featured.map(characterDisplayName);$('#banner-featured').textContent=banner.id==='corruption'&&banner.featured.some(id=>!state.collection[id])?'Featured: '+names.filter((name,index)=>state.collection[banner.featured[index]]).concat(names.some((name,index)=>!state.collection[banner.featured[index]])?['[CLASSIFIED // ???]']:[]).join(' · '):'Featured: '+names.join(' · ');document.querySelectorAll('.banner-tab').forEach(button=>{const selected=button.dataset.banner===banner.id,definition=banners.find(b=>b.id===button.dataset.banner);button.classList.toggle('active',selected);button.setAttribute('aria-selected',String(selected));button.style.setProperty('--banner-a',definition.colors[0]);button.style.setProperty('--banner-b',definition.colors[1]);if(definition.id==='corruption'){button.querySelector('.banner-tab-copy small').textContent=definition.featured.map(characterDisplayName).join(' · ');button.querySelectorAll('.error-thumb').forEach((thumb,index)=>thumb.classList.toggle('is-redacted',!state.collection[definition.featured[index]]))}});const showcase=$('#banner-showcase');showcase.classList.remove('banner-change');showcase.replaceChildren();banner.featured.forEach((id,index)=>{const character=characters.find(c=>c.id===id),wrap=document.createElement('span'),image=document.createElement('img'),badge=document.createElement('b'),redacted=character.rarity==='ERROR'&&!state.collection[id];wrap.className='banner-portrait-wrap'+(redacted?' is-redacted':'');wrap.style.setProperty('--portrait-index',String(index));setCharacterImage(image,character);image.alt='';image.className='banner-portrait';decorateMotionPortrait(image,character,wrap);badge.className='redacted-badge';badge.textContent='[REDACTED]';wrap.append(image);if(redacted)wrap.append(badge);showcase.append(wrap)});void showcase.offsetWidth;showcase.classList.add('banner-change');renderSummonPricing()}
+  function renderSummonPricing(){const banner=currentBanner(),cost=banner.cost,premium=cost>160;$('#cost-one').textContent=cost.toLocaleString();$('#cost-ten').textContent=(cost*10).toLocaleString();$('.summon-area').classList.toggle('anomaly-pricing',premium);document.querySelectorAll('.anomaly-cost-badge').forEach(badge=>badge.classList.toggle('hidden',!premium))}
+  function renderBannerRateDetails(){const banner=currentBanner(),bannerRates=ratesForBanner();['R','SR','SSR','SECRET','ERROR'].forEach(rarity=>{const value=`${bannerRates[rarity]}%`,rate=$(`#rate-${rarity.toLowerCase()}`),liveRate=$(`#live-rate-${rarity.toLowerCase()}`);if(rate)rate.textContent=value;if(liveRate)liveRate.textContent=value});$('#rate-error-detail').textContent=banner.rarity==='ERROR'?`${byRarity.ERROR.length} anomalies`:'Unavailable on this banner';$('#rates-pity-note').textContent=`A SECRET character is guaranteed within ${pityLimit} summons. ERROR is exclusive to SYSTEM CORRUPTION and guaranteed within ${ERROR_PITY_LIMIT} pulls on that banner. Ten summons guarantee at least one SR or higher.`;$('#banner-rate-details').textContent=banner.rarity==='ERROR'?`ERROR characters are exclusive to this banner. All ${byRarity.ERROR.length} anomalies have equal odds when an ERROR is pulled.`:'All 7 SECRET characters share the pool equally (1/7 each). ERROR characters are unavailable on this banner.'}
+  function ratesForBanner(){if(currentBanner().rarity==='ERROR')return rates;return {...rates,R:rates.R+rates.ERROR,ERROR:0}}
+  function chooseOne(forceSR){const anomalyBanner=currentBanner().rarity==='ERROR';if(anomalyBanner&&state.errorPity>=ERROR_PITY_LIMIT-1)return pickError();if(state.pity>=pityLimit-1)return pickSecret();const bannerRates=ratesForBanner(),roll=Math.random()*100;let rarity=roll<bannerRates.ERROR?'ERROR':roll<bannerRates.ERROR+bannerRates.SECRET?'SECRET':roll<bannerRates.ERROR+bannerRates.SECRET+bannerRates.SSR?'SSR':roll<bannerRates.ERROR+bannerRates.SECRET+bannerRates.SSR+bannerRates.SR?'SR':'R';if(forceSR&&rarity==='R')rarity='SR';return rarity==='ERROR'?pickError():rarity==='SECRET'?pickSecret():pick(byRarity[rarity])}
+  function pickSecret(){return pick(byRarity.SECRET)}
+  function pickError(){return pick(byRarity.ERROR)}
+  function pick(list){return list[Math.floor(Math.random()*list.length)]}
+  function applyPull(n){const result=[],forcedRarity=state.forceNextRarity;state.forceNextRarity='';for(let i=0;i<n;i++){const banner=currentBanner(),c=forcedRarity&&i===0?forcedRarity==='ERROR'?pickError():pickSecret():chooseOne(n===10&&i===9),owned=state.collection[c.id]||0,progress=ensureProgression(c.id);result.push(c);state.collection[c.id]=owned+1;state.dust+=dustRewards[c.rarity];if(owned>0)progress.shards+=duplicateShards;state.pity=c.rarity==='SECRET'?0:state.pity+1;if(banner.rarity==='ERROR')state.errorPity=c.rarity==='ERROR'?0:state.errorPity+1}return result}
+  function summon(n){if(busy)return;const cost=currentBanner().cost*n;if(state.gems<cost){showToast(`You need ${cost.toLocaleString()} gems to summon.`);playTone(180,.09,'sawtooth',.035);return}state.gems-=cost;currentPull=applyPull(n);save();renderResources();renderBanner();busy=true;playClick();startCutscene(currentPull)}
+  function rarityColor(r){return ({R:'#3b82f6',SR:'#a855f7',SSR:'#eab308',SECRET:'#f45ad8',ERROR:'#ff003c'})[r]}
+  function startCutscene(list){phase='cutscene';document.body.classList.add('cutscene-active');document.body.classList.remove('error-glitch','error-invert','cutscene-r','cutscene-sr','cutscene-ssr','cutscene-secret','cutscene-error');$('#cutscene-hud').classList.remove('hidden');$('#skip-cutscene').classList.remove('hidden');cutsceneStarted=performance.now();lastTrail=0;impactDone=false;climaxStarted=false;fakeoutDone=false;errorGlitchStarted=0;errorCanvasSnapshot=null;cutsceneStage=0;cutsceneHasSecret=list.some(c=>c.rarity==='SECRET');cutsceneHasError=list.some(c=>c.rarity==='ERROR');const rank={R:0,SR:1,SSR:2,SECRET:3,ERROR:4};cutsceneBest=list.reduce((best,c)=>rank[c.rarity]>rank[best]?c.rarity:best,'R');document.body.classList.add(`cutscene-${cutsceneBest.toLowerCase()}`);meteorColor=rarityColor(cutsceneBest==='SECRET'?'SSR':cutsceneBest);$('#error-glitch-overlay').classList.remove('active');setCutsceneCaption(0);playBuildUp()}
+  function setCutsceneCaption(stage){const labels=[
+    ['PHASE 01 / RIFT IGNITION','THE VEIL IS THINNING'],
+    ['PHASE 02 / METEOR DESCENT',cutsceneHasError?'ANOMALY DETECTED IN THE VOID':cutsceneHasSecret?'A RARE LIGHT IN THE VOID':'YOUR WISH CROSSES THE STARS'],
+    ['PHASE 03 / REALITY BREAK','THE STARS ANSWER'],
+    ['PHASE 04 / FATE REVEALED','YOUR WISHES HAVE ANSWERED']
+  ][stage];$('#cutscene-stage').textContent=labels[0];$('#cutscene-caption').textContent=labels[1]}
+  function setStage(stage){if(stage===cutsceneStage)return;cutsceneStage=stage;setCutsceneCaption(stage)}
+  function finishCutscene(){phase='cards';document.body.classList.remove('cutscene-active','error-glitch','error-invert','cutscene-r','cutscene-sr','cutscene-ssr','cutscene-secret','cutscene-error');$('#cutscene-hud').classList.add('hidden');$('#error-glitch-overlay').classList.remove('active');$('#skip-cutscene').classList.add('hidden');showCards(currentPull)}
+  function skipSequence(){if(!busy)return;if(phase==='cutscene'){finishCutscene();if(cutsceneHasError||cutsceneHasSecret){const stage=$('#reveal-stage');stage.classList.remove('rare-hint-error','rare-hint-secret');void stage.offsetWidth;stage.classList.add(cutsceneHasError?'rare-hint-error':'rare-hint-secret');window.setTimeout(()=>stage.classList.remove('rare-hint-error','rare-hint-secret'),1250)}return}if(phase==='spotlight'){closeSecret();revealAll();return}if(phase==='cards')revealAll()}
+  function showCards(list){const stage=$('#reveal-stage'),grid=$('#result-cards');grid.innerHTML='';grid.classList.toggle('single-card',list.length===1);stage.classList.remove('hidden');document.body.classList.remove('reveal-active');phase='cards';$('#skip-cutscene').classList.remove('hidden');$('#skip-cutscene').innerHTML='SKIP REVEAL <span>»</span>';$('#reveal-hint').textContent='CHOOSE A CARD TO REVEAL';$('#reveal-all').classList.remove('hidden');$('#continue').classList.add('hidden');
+    list.forEach((c,i)=>{const card=document.createElement('article');card.className='result-card';card.dataset.rarity=c.rarity;card.dataset.index=String(i);card.style.setProperty('--rarity',rarityColor(c.rarity));card.style.setProperty('--float-delay',`${-i*.31}s`);card.style.animationDelay=`${i*.035}s`;card.setAttribute('role','button');card.setAttribute('tabindex','0');card.setAttribute('aria-label',`Reveal card ${i+1}`);const rank=progressionFor(c.id).awakening,badge=rank?`<span class="awakening-badge">★ A${rank}</span>`:'';card.innerHTML=`<div class="card-inner"><div class="card-face card-front"><span class="card-rarity">${c.rarity}</span><span class="card-seal">✳</span></div><div class="card-face card-back"><img src="${c.image}" alt="${escapeHtml(c.name)}"><span class="card-rarity">${c.rarity}</span>${badge}<div class="card-name">${escapeHtml(c.name)}<span class="card-title">${escapeHtml(c.title)}</span></div></div></div>`;setCharacterImage(card.querySelector('.card-back img'),c);card.addEventListener('click',()=>flipCard(card,c));card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();flipCard(card,c)}});card.addEventListener('pointermove',e=>tiltCard(card,e));card.addEventListener('pointerleave',()=>{if(!card.classList.contains('flipped'))card.style.transform=''});grid.append(card)});
+  }
+  function escapeHtml(s){return String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
+  function tiltCard(card,e){if(card.classList.contains('flipped'))return;const r=card.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;card.style.transform=`rotateY(${x*11}deg) rotateX(${-y*9}deg)`;card.style.setProperty('--glare-x',`${(x+.5)*100}%`)}
+  function flipCard(card,c){if(card.classList.contains('flipped'))return;card.classList.add('flipped');card.style.transform='';playCardFlip(c.rarity);if(c.rarity==='SECRET'||c.rarity==='ERROR'){phase='spotlight';screenShake(c.rarity==='ERROR'?12:8);if(c.rarity==='ERROR'){playRareFanfare('ERROR');spawnBurst(innerWidth*.5,innerHeight*.47,'#ff003c',90,1);spawnBurst(innerWidth*.5,innerHeight*.47,'#00f0ff',70,1)}else{playRareFanfare('SECRET');spawnBurst(innerWidth*.5,innerHeight*.47,'#fa79e6',145)}window.clearTimeout(secretRevealTimer);secretRevealTimer=window.setTimeout(()=>{secretRevealTimer=0;showSecret(c)},c.rarity==='ERROR'?650:450)}checkRevealed()}
+  function checkRevealed(){const cards=[...$('#result-cards').children];if(cards.length&&cards.every(x=>x.classList.contains('flipped'))){$('#reveal-hint').textContent='YOUR COLLECTION GROWS STRONGER';$('#reveal-all').classList.add('hidden');$('#continue').classList.remove('hidden')}}
+  function revealAll(){if(phase!=='cards')return;window.clearTimeout(revealTimer);const run=++revealRun;function revealNext(){if(run!==revealRun||phase!=='cards')return;const cards=[...$('#result-cards').children],index=cards.findIndex(card=>!card.classList.contains('flipped'));if(index<0){checkRevealed();return}const character=currentPull[index];flipCard(cards[index],character);if(character.rarity==='SECRET'||character.rarity==='ERROR')return;revealTimer=window.setTimeout(revealNext,120)}revealNext()}
+  function showSecret(c){const isError=c.rarity==='ERROR',image=$('#secret-image');if(!image.parentElement.classList.contains('live2d-frame')){const frame=document.createElement('span');frame.className='live2d-frame';image.before(frame);frame.append(image)}setCharacterImage(image,c);image.alt=c.name;decorateMotionPortrait(image,c,image.parentElement);$('#secret-name').textContent=c.name;$('#secret-name').dataset.glitch=isError?c.name:' ';$('#secret-title').textContent=c.title;$('#secret-overlay').setAttribute('aria-label',`${c.rarity} character showcase`);$('#secret-overlay').classList.toggle('error-showcase',isError);$('#secret-overlay').classList.toggle('secret-showcase',!isError);$('.secret-kicker').textContent=isError?'SYSTEM OVERRIDE // FATAL ERROR 0x004F':'✦  A STAR HAS CHOSEN YOU  ✦';$('.secret-info>span').textContent=isError?'ERROR TIER · SYSTEM ANOMALY':'SECRET · CELESTIAL ARCHIVE';$('#secret-close').innerHTML='CONTINUE <span>↗</span>';$('#secret-overlay').classList.remove('hidden');$('#skip-cutscene').classList.remove('hidden');$('#skip-cutscene').innerHTML=isError?'SKIP ERROR SHOWCASE <span>»</span>':'SKIP SHOWCASE <span>»</span>';phase='spotlight'}
+  function closeSecret(){window.clearTimeout(secretRevealTimer);secretRevealTimer=0;$('#secret-overlay').classList.add('hidden');$('#secret-overlay').classList.remove('error-showcase','secret-showcase');checkRevealed();if(phase==='spotlight')phase='cards'}
+  function finishReveal(){closeSecret();$('#skip-cutscene').classList.add('hidden');$('#reveal-stage').classList.add('hidden');$('#cutscene-hud').classList.add('hidden');document.body.classList.remove('cutscene-active','reveal-active','error-glitch');$('#secret-overlay').classList.remove('error-showcase');phase='idle';busy=false}
+  function openModal(id){$(`#${id}`).classList.remove('hidden')}
+  function closeModal(id){$(`#${id}`).classList.add('hidden');if(id==='inspector-modal')inspectingId=null;if(id==='admin-login-modal')clearAdminPassphrase()}
+  const ADMIN_HASH='c29701fb2efb96071fdcc06b510fb50317c892c05952b5d498df67f5a742b252';
+  function populateAdminOptions(){const characterSelect=$('#admin-character-select'),weaponSelect=$('#admin-weapon-select');if(!characterSelect.options.length)characters.forEach(character=>{const option=document.createElement('option');option.value=character.id;option.textContent=`${character.name} · ${character.rarity}`;characterSelect.append(option)});if(!weaponSelect.options.length)weapons.filter(weapon=>weapon.signature).forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity}`;weaponSelect.append(option)})}
+  function renderAdminConsole(){if(!adminAuthenticated)return;populateAdminOptions();$('#admin-force-secret').classList.toggle('active',state.forceNextRarity==='SECRET');$('#admin-force-secret').setAttribute('aria-pressed',String(state.forceNextRarity==='SECRET'));$('#admin-force-error').classList.toggle('active',state.forceNextRarity==='ERROR');$('#admin-force-error').setAttribute('aria-pressed',String(state.forceNextRarity==='ERROR'));$('#admin-force-status').textContent=state.forceNextRarity?`${state.forceNextRarity} GUARANTEED ON NEXT SUMMON`:'NO FORCED RARITY';$('#admin-creator-badge').classList.toggle('active',state.creatorBadge);$('#admin-creator-badge').setAttribute('aria-pressed',String(state.creatorBadge));$('#admin-creator-badge').textContent=state.creatorBadge?'CREATOR BADGE · ENABLED':'CREATOR BADGE · DISABLED'}
+  function openAdminConsole(){if(!adminAuthenticated)return;renderAdminConsole();openModal('admin-console-modal')}
+  function openAdminLogin(){if(adminAuthenticated){openAdminConsole();return}$('#admin-passphrase').value='';$('#admin-login-status').textContent='AUTHENTICATION REQUIRED';openModal('admin-login-modal');$('#admin-passphrase').focus()}
+  function clearAdminPassphrase(){$('#admin-passphrase').value=''}
+  async function authenticateAdmin(event){event.preventDefault();const input=$('#admin-passphrase'),status=$('#admin-login-status'),passphrase=input.value;status.textContent='VERIFYING SHA-256 CREDENTIAL';try{if(!window.crypto||!window.crypto.subtle)throw new Error('Web Crypto is unavailable. Open the game through localhost or HTTPS.');const digest=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(passphrase)),hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');input.value='';if(hash!==ADMIN_HASH){status.textContent='ACCESS DENIED · INVALID CREDENTIAL';input.focus();return}adminAuthenticated=true;closeModal('admin-login-modal');openAdminConsole()}catch(error){input.value='';status.textContent=`AUTHENTICATION ERROR · ${error.message}`;console.error('Admin SHA-256 authentication failed:',error)}}
+  function commitAdminChange(change,message){if(!adminAuthenticated)return;syncStateFromStorage();change();save();renderResources();renderBanner();renderBannerRateDetails();if(inspectingId)renderInspector();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();updateFarmTimers();renderAdminConsole();if(message)showToast(message)}
+  function toggleAdminForceRarity(rarity){if(!adminAuthenticated)return;commitAdminChange(()=>{state.forceNextRarity=state.forceNextRarity===rarity?'':rarity},`${rarity} force-next-pull ${state.forceNextRarity===rarity?'cleared':'armed'}.`)}
+  function adminUnlockCharacter(){const id=$('#admin-character-select').value,character=characters.find(item=>item.id===id);if(!character)return;commitAdminChange(()=>{state.collection[id]=Math.max(1,state.collection[id]||0);ensureProgression(id)},`${character.name} unlocked.`)}
+  function adminAwakenCharacter(){const id=$('#admin-character-select').value,character=characters.find(item=>item.id===id);if(!character)return;if(progressionFor(id).awakening>=6){showToast(`${character.name} is already at A6.`);return}commitAdminChange(()=>{state.collection[id]=Math.max(1,state.collection[id]||0);const progression=ensureProgression(id);progression.awakening=Math.min(6,progression.awakening+1)},`${character.name} awakened.`)}
+  function adminGrantSignatureWeapon(){const weapon=weaponById($('#admin-weapon-select').value);if(!weapon||!weapon.signature)return;commitAdminChange(()=>{if(!state.unlockedWeapons.includes(weapon.id))state.unlockedWeapons.push(weapon.id)},`${weapon.name} granted.`)}
+  function adminRefillAndReset(){commitAdminChange(()=>{state.stamina=MAX_STAMINA;state.staminaUpdatedAt=Date.now();state.worldBossCooldownUntil=0;state.worldBossRefreshAt=Date.now()+WORLD_BOSS_COOLDOWN_MS},'Stamina refilled; World Boss cooldown reset.')}
+  function adminToggleCreatorBadge(){commitAdminChange(()=>{state.creatorBadge=!state.creatorBadge},`Creator badge ${state.creatorBadge?'disabled':'enabled'}.`)}
+  function adminToggleLogoTrigger(){const now=Date.now();logoTapTimes=logoTapTimes.filter(time=>now-time<=2000);logoTapTimes.push(now);if(logoTapTimes.length>=7){logoTapTimes=[];openAdminLogin()}}
+  function pvpSetStatus(message){$('#pvp-status').textContent=message}
+  function pvpCharacter(id){return characters.find(character=>character.id===id)||null}
+  function pvpWeapon(id){return weaponById(id)}
+  function pvpDayWins(){return state.pvpRewardDate===utcDay()?state.pvpRewardedWins:0}
+  function renderPvpRating(){const wins=pvpDayWins();$('#pvp-rating').textContent=state.pvpRating.toLocaleString();$('#pvp-reward-cap').textContent=`${Math.max(0,PVP_DAILY_WIN_CAP-wins)}/5 REWARDED WINS LEFT`}
+  function pvpTeamDescriptors(ids){
+    return ids.map(id=>{const character=pvpCharacter(id),progression=progressionFor(id),weapon=pvpWeapon(state.equippedWeapons[id]);return {id,level:progression.level,awakening:progression.awakening,weaponId:weapon&&state.unlockedWeapons.includes(weapon.id)?weapon.id:''}})
+  }
+  function pvpNormalizeTeam(team){
+    if(!Array.isArray(team)||team.length!==5)return null;
+    const seen=new Set(),normalized=[];
+    for(const descriptor of team){
+      if(!descriptor||typeof descriptor.id!=='string'||seen.has(descriptor.id)||!pvpCharacter(descriptor.id))return null;
+      seen.add(descriptor.id);
+      normalized.push({id:descriptor.id,level:Number.isFinite(descriptor.level)?Math.max(1,Math.min(100,Math.floor(descriptor.level))):1,awakening:Number.isFinite(descriptor.awakening)?Math.max(0,Math.min(6,Math.floor(descriptor.awakening))):0,weaponId:typeof descriptor.weaponId==='string'&&pvpWeapon(descriptor.weaponId)?descriptor.weaponId:''});
+    }
+    return normalized;
+  }
+  function pvpMakeUnit(descriptor,index){
+    const character=pvpCharacter(descriptor.id),weapon=pvpWeapon(descriptor.weaponId),frontline=index<2,level=descriptor.level,awakening=descriptor.awakening,signature=!!(weapon&&weapon.signature&&weapon.characterId===character.id);
+    const growth=(1+(level-1)*.025)*(1+awakening*.15),atk=Math.floor(character.baseStats.atk*growth)+(weapon?weapon.atk:0),baseHp=Math.floor(character.baseStats.hp*growth)+(weapon?weapon.hp:0),hp=Math.floor(baseHp*(frontline?1.12:.94)),rarityFactor=character.rarity==='ERROR'?1.08:character.rarity==='SECRET'?1.03:1,attack=Math.floor(atk*(frontline?.82:1.02)*rarityFactor*(signature?1.35:1));
+    return {id:character.id,name:character.name,image:character.image,rarity:character.rarity,element:pvpRules.elementMap[character.element]||'Glitch',awakening,role:frontline?'FRONT':'BACK',atk:Math.max(1,attack),maxHp:Math.max(1,hp),hp:Math.max(1,hp),spd:Math.floor(character.baseStats.spd*growth),energy:0,shield:0,guarded:false,slowTurns:0,weaponId:weapon?weapon.id:'',weaponName:weapon?weapon.name:'',signature,signaturePassive:signature?weapon.passive:''};
+  }
+  function pvpMakeMatch(teamA,teamB,practice=false){
+    const match={id:`arena-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`,phase:'ban',practice,teams:[{name:'HOST',units:teamA.map(pvpMakeUnit)},{name:practice?'PRACTICE BOT':'GUEST',units:teamB.map(pvpMakeUnit)}],bans:[null,null],turn:0,turnOwner:0,turnDeadline:Date.now()+PVP_BAN_MS,skillPoints:[3,3],logs:[],anomaly:'',reverseSpeed:false,winner:null,resultReason:''};
+    match.turnOwner=pvpFastSide(match,false);
+    return match
+  }
+  function pvpFastSide(match,reverse=false){
+    const score=match.teams.map(team=>team.units.reduce((total,unit)=>total+unit.spd*(unit.slowTurns>0?.6:1),0)/Math.max(1,team.units.length));
+    return reverse?(score[0]<=score[1]?0:1):(score[0]>=score[1]?0:1)
+  }
+  function pvpActiveUnits(match,side){return match.teams[side].units.filter(unit=>unit.hp>0&&unit.id!==match.bans[1-side])}
+  function pvpRenderRoster(){
+    const grid=$('#pvp-roster-grid');grid.replaceChildren();
+    const owned=ownedCharacters();
+    if(!owned.length){grid.innerHTML='<p class="pvp-empty-roster">No owned Waifus yet. Make a wish first.</p>';return}
+    for(const character of owned){
+      const selected=pvpArena.teamIds.includes(character.id),progression=progressionFor(character.id),weapon=equippedWeapon(character.id),button=document.createElement('button');
+      button.type='button';button.className=`pvp-roster-card${selected?' selected':''}`;button.dataset.character=character.id;button.setAttribute('aria-pressed',String(selected));button.style.setProperty('--pvp-rarity',rarityColor(character.rarity));
+      button.innerHTML=`<span class="pvp-roster-art"><img src="${escapeHtml(character.image)}" alt=""><i>${escapeHtml(pvpRules.icons[pvpRules.elementMap[character.element]||'Glitch'])}</i>${progression.awakening?`<b>A${progression.awakening}</b>`:''}</span><span class="pvp-roster-name">${escapeHtml(character.name)}</span><small>${escapeHtml(pvpRules.elementMap[character.element]||'Glitch')} · ${weapon?escapeHtml(weapon.name):'NO WEAPON'}</small>`;
+      setCharacterImage(button.querySelector('img'),character);grid.append(button)
+    }
+    const picked=pvpArena.teamIds.length;pvpSetStatus(picked===5?'Five Waifus ready. Create a room or start practice.':`Select ${5-picked} more owned Waifu${picked===4?'':'s'} to enter the Arena.`)
+  }
+  function pvpToggleRosterCharacter(id){
+    if(pvpArena.match||pvpArena.peer){pvpSetStatus('Finish or leave the current battle before changing your squad.');return}
+    const index=pvpArena.teamIds.indexOf(id);
+    if(index>=0)pvpArena.teamIds.splice(index,1);
+    else if(pvpArena.teamIds.length<5)pvpArena.teamIds.push(id);
+    else{pvpSetStatus('Your squad is full. Remove a Waifu before selecting another.');return}
+    pvpRenderRoster()
+  }
+  function pvpShowSection(section){
+    for(const id of ['pvp-lobby','pvp-connection','pvp-ban-phase','pvp-battle'])$(`#${id}`).classList.toggle('hidden',id!==section)
+  }
+  function pvpOpenArena(){
+    pvpArena.teamIds=pvpArena.teamIds.filter(id=>state.collection[id]);
+    pvpRenderRoster();renderPvpRating();pvpShowSection('pvp-lobby');openModal('pvp-modal')
+  }
+  function pvpDestroyPeer(){
+    pvpArena.role='';pvpArena.match=null;pvpArena.banSubmitted=false;pvpArena.botTurnScheduled=0;
+    window.clearInterval(pvpArena.timer);window.clearTimeout(pvpArena.botTimer);pvpArena.timer=0;pvpArena.botTimer=0;
+    if(pvpArena.peer){const peer=pvpArena.peer;pvpArena.peer=null;pvpArena.connection=null;try{peer.destroy()}catch(error){console.warn('Could not close PvP PeerJS connection:',error)}}
+  }
+  function pvpCloseArena(){pvpDestroyPeer();window.clearTimeout(pvpArena.calloutTimer);window.clearTimeout(pvpArena.cutinTimer);pvpShowSection('pvp-lobby');$('#pvp-modal').classList.add('hidden')}
+  function pvpRoomCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let code='';for(let i=0;i<5;i++)code+=alphabet[Math.floor(Math.random()*alphabet.length)];return `ASTRA-${code}`}
+  function pvpSetConnectionStatus(message){$('#pvp-connection-status').textContent=message}
+  function pvpEnterConnection(code){$('#pvp-room-code').textContent=code;$('#pvp-connection').classList.remove('hidden');$('#pvp-lobby').classList.add('hidden');$('#pvp-ban-phase').classList.add('hidden');$('#pvp-battle').classList.add('hidden')}
+  function pvpPeerError(error){const message=error&&error.type?error.type:String(error||'unknown error');pvpSetConnectionStatus(`Connection error · ${message}. Check the room code and try again.`);pvpSetStatus(`PeerJS error: ${message}.`);console.error('PvP PeerJS error:',error)}
+  function pvpSend(message){if(!pvpArena.connection||!pvpArena.connection.open)return false;try{pvpArena.connection.send(message);return true}catch(error){console.error('Could not send PvP data:',error);pvpSetConnectionStatus('The data channel failed. Reconnect to the room.');return false}}
+  function pvpHandleConnectionData(message){
+    if(!message||typeof message!=='object')return;
+    if(message.type==='hello'&&pvpArena.role==='host'&&!pvpArena.match){
+      const guestTeam=pvpNormalizeTeam(message.team);
+      if(!guestTeam){pvpSend({type:'error',message:'Invalid squad. Select five unique owned characters.'});pvpSetConnectionStatus('Opponent sent an invalid squad.');return}
+      const hostTeam=pvpNormalizeTeam(pvpTeamDescriptors(pvpArena.teamIds));
+      if(!hostTeam){pvpSetConnectionStatus('Your squad is no longer valid. Reopen the Arena.');return}
+      pvpArena.match=pvpMakeMatch(hostTeam,guestTeam);pvpArena.localSide=0;pvpArena.activeUnitId=pvpActiveUnits(pvpArena.match,0)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(pvpArena.match,1)[0]?.id||'';pvpEnterMatch();pvpBroadcastStart();return
+    }
+    if(message.type==='start'&&pvpArena.role==='guest'){
+      const match=pvpNormalizeSnapshot(message.match);if(!match)return;
+      pvpArena.match=match;pvpArena.localSide=1;pvpArena.activeUnitId=pvpActiveUnits(match,1)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(match,0)[0]?.id||'';pvpEnterMatch();return
+    }
+    if(message.type==='ban'&&pvpArena.role==='host'&&pvpArena.match&&pvpArena.match.phase==='ban'){
+      const id=typeof message.id==='string'?message.id:'';
+      if(!pvpArena.match.teams[0].units.some(unit=>unit.id===id)||pvpArena.match.bans[1])return;
+      pvpArena.match.bans[1]=id;pvpLog(`${pvpArena.match.teams[1].name} banned ${pvpCharacter(id).name}.`);pvpResolveBans();if(pvpArena.match.phase==='ban')pvpRenderBan();return
+    }
+    if(message.type==='action'&&pvpArena.role==='host'&&pvpArena.match&&pvpArena.match.phase==='battle'){
+      pvpApplyAction(1,message.action,message.unitId,message.targetId);return
+    }
+    if(message.type==='snapshot'&&pvpArena.role==='guest'){
+      const match=pvpNormalizeSnapshot(message.match);if(!match)return;
+      const wasFinished=pvpArena.match&&pvpArena.match.phase==='finished';pvpArena.match=match;
+      if(!wasFinished&&match.phase==='finished'){window.clearInterval(pvpArena.timer);pvpArena.timer=0;pvpPresentResult()}
+      else if(match.phase==='ban')pvpRenderBan();
+      else pvpRenderBattle();
+      return
+    }
+    if(message.type==='emote')pvpDisplayEmote(1-pvpArena.localSide,Number(message.index));
+    if(message.type==='error'&&typeof message.message==='string')pvpSetConnectionStatus(message.message)
+  }
+  function pvpNormalizeSnapshot(source){
+    if(!source||typeof source!=='object'||!Array.isArray(source.teams)||source.teams.length!==2||!Array.isArray(source.bans)||!Array.isArray(source.skillPoints))return null;
+    if(!['ban','battle','finished'].includes(source.phase))return null;
+    const teams=[];
+    for(const team of source.teams){
+      if(!team||!Array.isArray(team.units)||team.units.length!==5)return null;
+      const units=[];
+      for(const incoming of team.units){
+        if(!incoming||!pvpCharacter(incoming.id)||!Number.isFinite(incoming.hp)||!Number.isFinite(incoming.maxHp)||!Number.isFinite(incoming.atk)||!Number.isFinite(incoming.spd))return null;
+        const character=pvpCharacter(incoming.id);
+        units.push({...pvpMakeUnit({id:character.id,level:1,awakening:0,weaponId:''},units.length),...incoming,name:character.name,image:character.image,hp:Math.max(0,Math.min(100000,incoming.hp)),maxHp:Math.max(1,Math.min(100000,incoming.maxHp)),atk:Math.max(1,Math.min(100000,incoming.atk)),spd:Math.max(1,Math.min(10000,incoming.spd)),energy:Math.max(0,Math.min(100,Number(incoming.energy)||0)),shield:Math.max(0,Math.min(100000,Number(incoming.shield)||0)),awakening:Math.max(0,Math.min(6,Number(incoming.awakening)||0)),guarded:incoming.guarded===true,slowTurns:Math.max(0,Math.min(3,Number(incoming.slowTurns)||0))})
+      }
+      teams.push({name:String(team.name||'OPPONENT').slice(0,24),units})
+    }
+    const safe={...source,teams,bans:source.bans.map(id=>typeof id==='string'&&pvpCharacter(id)?id:null),skillPoints:source.skillPoints.map(value=>Math.max(0,Math.min(5,Number(value)||0))),turn:Math.max(0,Math.floor(Number(source.turn)||0)),turnOwner:source.turnOwner===1?1:0,logs:Array.isArray(source.logs)?source.logs.slice(-12).map(entry=>String(entry).slice(0,180)):[],turnDeadline:Number.isFinite(source.turnDeadline)?source.turnDeadline:Date.now(),winner:source.winner===0||source.winner===1?source.winner:null};
+    return safe
+  }
+  function pvpBindConnection(connection){
+    pvpArena.connection=connection;
+    connection.on('open',()=>{if(pvpArena.role==='host'){pvpSetConnectionStatus('Opponent connected. Exchanging squads...')}else{pvpSetConnectionStatus('Connected. Sending your squad...');pvpSend({type:'hello',team:pvpTeamDescriptors(pvpArena.teamIds)})}});
+    connection.on('data',pvpHandleConnectionData);
+    connection.on('close',()=>{if(pvpArena.match&&pvpArena.match.phase!=='finished'){pvpSetConnectionStatus('Opponent disconnected. The match is no longer synchronized.');pvpLog('Opponent disconnected.')}})
+  }
+  function pvpCreateRoom(){
+    if(pvpArena.teamIds.length!==5){pvpSetStatus('Select exactly five owned Waifus first.');return}
+    if(typeof window.Peer!=='function'){pvpSetStatus('PeerJS failed to load. Check your connection and reload.');return}
+    pvpDestroyPeer();pvpArena.role='host';pvpArena.teamIds=[...pvpArena.teamIds];pvpArena.roomCode=pvpRoomCode();pvpEnterConnection(pvpArena.roomCode);pvpSetConnectionStatus('Opening room signal...');
+    try{
+      pvpArena.peer=new window.Peer(pvpArena.roomCode);
+      pvpArena.peer.on('open',id=>{if(pvpArena.role!=='host')return;pvpArena.roomCode=id;pvpEnterConnection(id);pvpSetConnectionStatus('Room ready. Share the code and wait for an opponent.')});
+      pvpArena.peer.on('connection',connection=>{if(pvpArena.connection){connection.close();return}pvpBindConnection(connection)});
+      pvpArena.peer.on('error',pvpPeerError);pvpArena.peer.on('disconnected',()=>pvpSetConnectionStatus('Signaling server disconnected. Reconnect to continue.'))
+    }catch(error){pvpPeerError(error)}
+  }
+  function pvpJoinRoom(){
+    if(pvpArena.teamIds.length!==5){pvpSetStatus('Select exactly five owned Waifus first.');return}
+    if(typeof window.Peer!=='function'){pvpSetStatus('PeerJS failed to load. Check your connection and reload.');return}
+    const code=$('#pvp-room-input').value.trim().toUpperCase();
+    if(!/^ASTRA-[A-HJ-NP-Z2-9]{5}$/.test(code)){pvpSetStatus('Enter a valid room code, for example ASTRA-ABCDE.');return}
+    pvpDestroyPeer();pvpArena.role='guest';pvpArena.teamIds=[...pvpArena.teamIds];pvpArena.roomCode=code;pvpEnterConnection(code);pvpSetConnectionStatus('Connecting to host...');
+    try{
+      pvpArena.peer=new window.Peer();
+      pvpArena.peer.on('open',()=>{if(pvpArena.role!=='guest')return;const connection=pvpArena.peer.connect(code,{reliable:true});pvpBindConnection(connection)});
+      pvpArena.peer.on('error',pvpPeerError);pvpArena.peer.on('disconnected',()=>pvpSetConnectionStatus('Signaling server disconnected. Reconnect to continue.'))
+    }catch(error){pvpPeerError(error)}
+  }
+  function pvpBroadcastStart(){pvpSend({type:'start',match:pvpArena.match});pvpRenderBan();pvpStartClock()}
+  function pvpBroadcastMatch(){if(pvpArena.role==='host')pvpSend({type:'snapshot',match:pvpArena.match})}
+  function pvpStartMatchFromTeams(teamA,teamB,practice=false){
+    pvpArena.match=pvpMakeMatch(teamA,teamB,practice);pvpArena.localSide=0;pvpArena.activeUnitId=pvpActiveUnits(pvpArena.match,0)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(pvpArena.match,1)[0]?.id||'';pvpEnterMatch()
+  }
+  function pvpStartPractice(){
+    if(pvpArena.teamIds.length!==5){pvpSetStatus('Select exactly five owned Waifus first.');return}
+    pvpDestroyPeer();pvpArena.role='practice';pvpArena.roomCode='';pvpArena.banSubmitted=false;
+    const team=pvpNormalizeTeam(pvpTeamDescriptors(pvpArena.teamIds));
+    if(!team){pvpSetStatus('Your squad is invalid. Re-select your characters.');return}
+    const botTeam=team.map(unit=>({...unit,level:Math.max(1,unit.level),awakening:unit.awakening})).reverse();
+    pvpStartMatchFromTeams(team,botTeam,true)
+  }
+  function pvpEnterMatch(){
+    if(!pvpArena.match)return;
+    pvpArena.banSubmitted=false;pvpEnterConnection(pvpArena.roomCode||'');pvpShowSection(pvpArena.match.phase==='ban'?'pvp-ban-phase':'pvp-battle');pvpStartClock();pvpRenderBan()
+  }
+  function pvpStartClock(){window.clearInterval(pvpArena.timer);pvpArena.timer=window.setInterval(pvpTick,250);pvpTick()}
+  function pvpTick(){
+    const match=pvpArena.match;if(!match)return;
+    if(match.phase==='ban'){
+      const remaining=Math.max(0,Math.ceil((match.turnDeadline-Date.now())/1000));$('#pvp-ban-clock').textContent=String(remaining);
+      if(pvpArena.role!=='guest'&&remaining===0){pvpAutoBan();return}
+      return
+    }
+    if(match.phase!=='battle')return;
+    $('#pvp-turn-clock').textContent=String(Math.max(0,Math.ceil((match.turnDeadline-Date.now())/1000)));
+    if(Date.now()>=match.turnDeadline){if(pvpArena.role==='guest')return;pvpApplyAction(match.turnOwner,'timeout',pvpActiveUnits(match,match.turnOwner)[0]?.id,pvpActiveUnits(match,1-match.turnOwner)[0]?.id);return}
+    if(pvpArena.role==='practice'&&match.turnOwner===1&&pvpArena.botTurnScheduled!==match.turn){pvpArena.botTurnScheduled=match.turn;window.clearTimeout(pvpArena.botTimer);pvpArena.botTimer=window.setTimeout(pvpBotTakeTurn,650)}
+  }
+  function pvpLog(message){
+    const match=pvpArena.match;if(!match)return;
+    match.logs.push(String(message).slice(0,180));if(match.logs.length>12)match.logs.shift();
+    const list=$('#pvp-battle-log');list.replaceChildren();match.logs.slice(-6).forEach(entry=>{const item=document.createElement('li');item.textContent=entry;list.append(item)})
+  }
+  function pvpRenderBan(){
+    const match=pvpArena.match;if(!match||match.phase!=='ban')return;
+    pvpShowSection('pvp-ban-phase');const enemySide=1-pvpArena.localSide,grid=$('#pvp-ban-grid');grid.replaceChildren();
+    $('#pvp-ban-instruction').textContent=match.bans[pvpArena.localSide]?'Your ban is locked. Waiting for the opponent...':'Choose one opponent to ban. A random ban is assigned when time expires.';
+    for(const unit of match.teams[enemySide].units){
+      const button=document.createElement('button');button.type='button';button.className='pvp-ban-card';button.style.setProperty('--pvp-rarity',rarityColor(unit.rarity));button.disabled=!!match.bans[pvpArena.localSide]||pvpArena.banSubmitted;
+      button.innerHTML=`<img src="${escapeHtml(unit.image)}" alt=""><b>${escapeHtml(unit.name)}</b><small>${escapeHtml(unit.element)} · A${unit.awakening}</small>${match.bans[1-pvpArena.localSide]===unit.id?'<em>BANNED</em>':''}`;
+      const character=pvpCharacter(unit.id);if(character)setCharacterImage(button.querySelector('img'),character);
+      button.addEventListener('click',()=>pvpSelectBan(unit.id));grid.append(button)
+    }
+    $('#pvp-ban-status').textContent=match.bans[1-pvpArena.localSide]?`${pvpCharacter(match.bans[1-pvpArena.localSide]).name} was banned by the opponent.`:'';
+    pvpTick()
+  }
+  function pvpSelectBan(id){
+    const match=pvpArena.match,side=pvpArena.localSide;if(!match||match.phase!=='ban'||match.bans[side]||pvpArena.banSubmitted)return;
+    if(!match.teams[1-side].units.some(unit=>unit.id===id))return;
+    if(pvpArena.role==='guest'){pvpArena.banSubmitted=true;pvpSend({type:'ban',id});pvpRenderBan();$('#pvp-ban-instruction').textContent='Ban submitted. Waiting for the host to confirm...';return}
+    match.bans[side]=id;pvpLog(`${match.teams[side].name} banned ${pvpCharacter(id).name}.`);
+    if(pvpArena.role==='practice'&&!match.bans[1]){const options=match.teams[0].units;match.bans[1]=options[Math.floor(Math.random()*options.length)].id;pvpLog(`PRACTICE BOT banned ${pvpCharacter(match.bans[1]).name}.`)}
+    pvpResolveBans()
+  }
+  function pvpAutoBan(){
+    const match=pvpArena.match;if(!match||match.phase!=='ban')return;
+    for(let side=0;side<2;side++)if(!match.bans[side]){
+      const options=match.teams[1-side].units;if(options.length)match.bans[side]=options[Math.floor(Math.random()*options.length)].id
+    }
+    pvpLog('Ban timer expired. Random bans have been assigned.');pvpResolveBans()
+  }
+  function pvpResolveBans(){
+    const match=pvpArena.match;if(!match||match.bans.some(id=>!id))return;
+    match.phase='battle';match.turn=1;match.turnOwner=pvpFastSide(match,match.reverseSpeed);match.turnDeadline=Date.now()+PVP_TURN_MS;match.skillPoints=[3,3];pvpArena.activeUnitId=pvpActiveUnits(match,pvpArena.localSide)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(match,1-pvpArena.localSide)[0]?.id||'';pvpLog(`${match.teams[0].name} banned ${pvpCharacter(match.bans[0]).name}; ${match.teams[1].name} banned ${pvpCharacter(match.bans[1]).name}.`);pvpShowSection('pvp-battle');pvpRenderBattle();pvpBroadcastMatch();pvpStartClock()
+  }
+  function pvpRenderUnits(side,container){
+    const match=pvpArena.match;container.replaceChildren();
+    for(const unit of match.teams[side].units){
+      const isLocal=side===pvpArena.localSide,down=unit.hp<=0,banned=match.bans[1-side]===unit.id,button=document.createElement('button');
+      button.type='button';button.className=`pvp-unit-card${down||banned?' pvp-downed':''}${isLocal&&unit.id===pvpArena.activeUnitId?' pvp-active':''}${!isLocal&&unit.id===pvpArena.targetId?' pvp-target':''}`;button.dataset.unitId=unit.id;button.disabled=down||banned||match.phase!=='battle'||match.turnOwner!==pvpArena.localSide;button.style.setProperty('--pvp-rarity',rarityColor(unit.rarity));
+      const hpPercent=Math.max(0,Math.min(100,unit.hp/unit.maxHp*100)),energyPercent=Math.max(0,Math.min(100,unit.energy));
+      button.innerHTML=`<span class="pvp-unit-art"><img src="${escapeHtml(unit.image)}" alt=""><i>${escapeHtml(pvpRules.icons[unit.element]||'⌁')}</i><b>A${unit.awakening}</b>${banned?'<em>BANNED</em>':''}</span><strong>${escapeHtml(unit.name)}</strong><small>${unit.role} · ${escapeHtml(unit.element)}</small><span class="pvp-health"><i style="width:${hpPercent}%"></i></span><small class="pvp-hp-text">${Math.max(0,Math.ceil(unit.hp)).toLocaleString()} / ${unit.maxHp.toLocaleString()} HP${unit.shield?` · +${Math.ceil(unit.shield)} SHIELD`:''}</small><span class="pvp-energy"><i style="width:${energyPercent}%"></i></span><small>${unit.energy}% ULT${unit.guarded?' · GUARD':''}${unit.signature?` · ✦ ${escapeHtml(unit.weaponName)}`:''}</small>`;
+      const character=pvpCharacter(unit.id);if(character)setCharacterImage(button.querySelector('img'),character);
+      container.append(button)
+    }
+  }
+  function pvpRenderBattle(){
+    const match=pvpArena.match;if(!match)return;
+    pvpShowSection('pvp-battle');const side=pvpArena.localSide,enemy=1-side,active=pvpArena.match.teams[side].units.find(unit=>unit.id===pvpArena.activeUnitId&&unit.hp>0)||pvpActiveUnits(match,side)[0]||null;
+    if(active)pvpArena.activeUnitId=active.id;
+    const target=match.teams[enemy].units.find(unit=>unit.id===pvpArena.targetId&&unit.hp>0&&match.bans[side]!==unit.id)||pvpActiveUnits(match,enemy)[0]||null;
+    if(target)pvpArena.targetId=target.id;
+    $('#pvp-turn-label').textContent=`TURN ${match.turn} · ${match.turnOwner===side?'YOUR MOVE':'OPPONENT TURN'}`;
+    $('#pvp-local-name').textContent='YOUR TEAM';
+    $('#pvp-enemy-name').textContent=match.practice?'PRACTICE BOT':'OPPONENT';
+    $('#pvp-local-sp').textContent=`SKILL POINTS · ${match.skillPoints[side]}/5`;$('#pvp-enemy-sp').textContent=`SKILL POINTS · ${match.skillPoints[enemy]}/5`;
+    $('#pvp-anomaly').textContent=match.anomaly;$('#pvp-anomaly').classList.toggle('hidden',!match.anomaly);
+    pvpRenderUnits(side,$('#pvp-local-team'));pvpRenderUnits(enemy,$('#pvp-enemy-team'));
+    $('#pvp-active-name').textContent=active?`${active.name} · ${active.role}`:'No active Waifu';
+    $('#pvp-active-skill').textContent=active?`${pvpRules.skills[active.element].name} · ${active.signature?`SIGNATURE: ${active.signaturePassive}`:'No signature passive'}`:'Select a living unit.';
+    const yourTurn=match.phase==='battle'&&match.turnOwner===side&&!!active;
+    $('#pvp-basic').disabled=!yourTurn||!target;$('#pvp-skill').disabled=!yourTurn||match.skillPoints[side]<1;$('#pvp-guard').disabled=!yourTurn||match.skillPoints[side]<1;$('#pvp-ultimate').disabled=!yourTurn||!active||active.energy<100;
+    if(match.phase==='finished')pvpPresentResult();pvpTick()
+  }
+  function pvpDisplayCallout(text){
+    const callout=$('#pvp-callout');callout.textContent=text;callout.classList.remove('active');void callout.offsetWidth;callout.classList.add('active');window.clearTimeout(pvpArena.calloutTimer);pvpArena.calloutTimer=window.setTimeout(()=>callout.classList.remove('active'),1250)
+  }
+  function pvpShowUltimate(unit){
+    if(unit.rarity!=='SECRET'&&unit.rarity!=='ERROR')return;
+    const panel=$('#pvp-ultimate-cutin');$('#pvp-cutin-name').textContent=unit.name.toUpperCase();panel.classList.remove('hidden');panel.setAttribute('aria-hidden','false');void panel.offsetWidth;panel.classList.add('active');window.clearTimeout(pvpArena.cutinTimer);pvpArena.cutinTimer=window.setTimeout(()=>{panel.classList.remove('active');panel.classList.add('hidden');panel.setAttribute('aria-hidden','true')},1050)
+  }
+  function pvpUnitById(side,id){return pvpArena.match.teams[side].units.find(unit=>unit.id===id)||null}
+  function pvpApplyDamage(attackerSide,attacker,target,raw,allowReflection=true){
+    const match=pvpArena.match,advantage=pvpRules.counters[attacker.element]===target.element;
+    let damage=Math.max(1,Math.floor(raw*(advantage?1.3:1)));
+    if(advantage)pvpDisplayCallout('WEAKNESS BREAK!');
+    if(target.guarded)damage=Math.max(1,Math.floor(damage*.3));
+    const absorbed=Math.min(target.shield,damage);target.shield-=absorbed;damage-=absorbed;target.hp=Math.max(0,target.hp-damage);
+    if(allowReflection&&target.guarded&&attacker.hp>0){const reflected=Math.max(1,Math.floor(Math.max(1,raw)*.5));attacker.hp=Math.max(0,attacker.hp-reflected);pvpLog(`${target.name}'s Counter Stance reflected ${reflected} damage to ${attacker.name}.`)}
+    return {damage:Math.max(0,damage),advantage}
+  }
+  function pvpDamageTargets(side,unit,ids,multiplier){
+    const match=pvpArena.match,enemy=1-side,signatureBonus=unit.signature?1.35:1,awakeningBonus=1+unit.awakening*.04;
+    let weakness=false;
+    for(const id of ids){const target=pvpUnitById(enemy,id);if(!target||target.hp<=0||match.bans[side]===target.id)continue;const result=pvpApplyDamage(side,unit,target,unit.atk*multiplier*signatureBonus*awakeningBonus);weakness=weakness||result.advantage;pvpLog(`${unit.name} dealt ${result.damage} damage to ${target.name}.`)}
+    if(weakness)playTone(980,.16,'triangle',.045,1400)
+  }
+  function pvpUseSkill(side,unit){
+    const match=pvpArena.match,skill=pvpRules.skills[unit.element],allies=pvpActiveUnits(match,side),enemies=pvpActiveUnits(match,1-side),rankBonus=1+unit.awakening*.05,signatureBonus=unit.signature?1.35:1;
+    if(skill.effect==='heal'){
+      const amount=Math.floor(unit.maxHp*skill.fraction*rankBonus*signatureBonus);for(const ally of allies)ally.hp=Math.min(ally.maxHp,ally.hp+amount);
+      pvpLog(`${unit.name} restored ${amount} HP to the team.`)
+    }else if(skill.effect==='shield'){
+      const amount=Math.floor(unit.maxHp*skill.fraction*rankBonus*signatureBonus);for(const ally of allies)ally.shield=Math.min(ally.maxHp,ally.shield+amount);
+      pvpLog(`${unit.name} granted the team ${amount} shield.`)
+    }else{
+      const targetIds=skill.area?enemies.map(target=>target.id):[pvpArena.targetId];pvpDamageTargets(side,unit,targetIds,skill.multiplier*rankBonus);
+      if(skill.effect==='slow'||skill.effect==='glitch'){for(const enemy of enemies)enemy.slowTurns=Math.max(enemy.slowTurns,1+Math.floor(unit.awakening/3));pvpLog(`${unit.name}'s ${skill.name} slowed the enemy team.`)}
+    }
+  }
+  function pvpApplyAnomaly(){
+    const match=pvpArena.match,anomalies=['Energy Overload','Glitch Zone','Meteor Shower'],anomaly=anomalies[Math.floor(Math.random()*anomalies.length)];match.anomaly=`ARENA ANOMALY · ${anomaly.toUpperCase()}`;
+    if(anomaly==='Energy Overload'){
+      for(let side=0;side<2;side++)for(const unit of match.teams[side].units)if(unit.hp>0&&unit.id!==match.bans[1-side]){unit.energy=Math.min(100,unit.energy+50);unit.hp=Math.max(0,unit.hp-Math.ceil(unit.maxHp*.1))}
+      pvpLog('Energy Overload: +50% Ultimate Energy and 10% max HP lost.')
+    }else if(anomaly==='Glitch Zone'){
+      match.reverseSpeed=!match.reverseSpeed;match.turnOwner=pvpFastSide(match,match.reverseSpeed);pvpLog(`Glitch Zone reversed SPD initiative. ${match.teams[match.turnOwner].name} moves next.`)
+    }else{
+      match.skillPoints=[5,5];pvpLog('Meteor Shower refilled both teams to 5/5 Skill Points.')
+    }
+  }
+  function pvpTeamAlive(side){return pvpActiveUnits(pvpArena.match,side).some(unit=>unit.hp>0)}
+  function pvpAdvanceTurn(side){
+    const match=pvpArena.match;for(const unit of match.teams[side].units)if(unit.slowTurns>0)unit.slowTurns--;
+    match.turn++;match.turnOwner=1-side;
+    if(match.turn>=4)pvpApplyAnomaly();
+    if(!pvpTeamAlive(0)||!pvpTeamAlive(1)){pvpFinishMatch(pvpTeamAlive(0)?0:1,'arena anomaly');return}
+    match.turnDeadline=Date.now()+PVP_TURN_MS;pvpRenderBattle();pvpBroadcastMatch()
+  }
+  function pvpApplyAction(side,action,unitId,targetId){
+    const match=pvpArena.match;if(!match||match.phase!=='battle'||side!==match.turnOwner)return false;
+    const unit=pvpUnitById(side,unitId),enemy=1-side,target=pvpUnitById(enemy,targetId);
+    if(!unit||unit.hp<=0||unit.id===match.bans[1-side])return false;
+    if(action!=='timeout'&&action!=='basic'&&action!=='skill'&&action!=='guard'&&action!=='ultimate')return false;
+    if(action==='basic'&&(!target||target.hp<=0||target.id===match.bans[side]))return false;
+    if((action==='skill'||action==='guard')&&match.skillPoints[side]<1)return false;
+    if(action==='ultimate'&&unit.energy<100)return false;
+    for(const ally of match.teams[side].units)ally.guarded=false;
+    if(action==='timeout'){pvpLog(`${match.teams[side].name}'s turn timed out.`)}
+    else if(action==='basic'){
+      const result=pvpApplyDamage(side,unit,target,unit.atk);unit.energy=Math.min(100,unit.energy+25);match.skillPoints[side]=Math.min(5,match.skillPoints[side]+1);pvpLog(`${unit.name} struck ${target.name} for ${result.damage}.`)
+    }else if(action==='skill'){
+      match.skillPoints[side]--;pvpUseSkill(side,unit)
+    }else if(action==='guard'){
+      match.skillPoints[side]--;unit.guarded=true;pvpLog(`${unit.name} entered Counter Stance: 70% damage reduction, 50% reflection.`)
+    }else{
+      unit.energy=0;pvpShowUltimate(unit);const targets=target&&target.hp>0?[target.id]:pvpActiveUnits(match,enemy).slice(0,1).map(item=>item.id);pvpDamageTargets(side,unit,targets,unit.rarity==='ERROR'||unit.rarity==='SECRET'?2.4:1.8);pvpLog(`${unit.name} unleashed ULTIMATE BURST!`)
+    }
+    if(!pvpTeamAlive(0)||!pvpTeamAlive(1)){pvpFinishMatch(pvpTeamAlive(0)?0:1,'squad defeated');return true}
+    pvpAdvanceTurn(side);return true
+  }
+  function pvpSubmitAction(action){
+    const match=pvpArena.match,side=pvpArena.localSide;if(!match||match.phase!=='battle'||match.turnOwner!==side)return;
+    const unit=match.teams[side].units.find(item=>item.id===pvpArena.activeUnitId&&item.hp>0)||pvpActiveUnits(match,side)[0],target=match.teams[1-side].units.find(item=>item.id===pvpArena.targetId&&item.hp>0&&match.bans[side]!==item.id)||pvpActiveUnits(match,1-side)[0];
+    if(!unit)return;
+    if(pvpArena.role==='guest'){pvpSend({type:'action',action,unitId:unit.id,targetId:target?target.id:''});return}
+    pvpApplyAction(side,action,unit.id,target?target.id:'')
+  }
+  function pvpBotTakeTurn(){
+    const match=pvpArena.match;if(pvpArena.role!=='practice'||!match||match.phase!=='battle'||match.turnOwner!==1)return;
+    const units=pvpActiveUnits(match,1),targets=pvpActiveUnits(match,0);if(!units.length||!targets.length)return;
+    const unit=[...units].sort((a,b)=>b.energy-a.energy||b.atk-a.atk)[0],target=[...targets].sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)[0],skill=pvpRules.skills[unit.element];
+    let action='basic';
+    if(unit.energy>=100)action='ultimate';
+    else if(match.skillPoints[1]>0&&(skill.effect==='heal'&&units.some(item=>item.hp/item.maxHp<.55)||skill.effect==='shield'&&units.some(item=>item.shield===0)||skill.effect!=='heal'&&skill.effect!=='shield'&&Math.random()<.45))action='skill';
+    else if(match.skillPoints[1]>0&&unit.hp/unit.maxHp<.35&&Math.random()<.5)action='guard';
+    pvpApplyAction(1,action,unit.id,target.id)
+  }
+  function pvpFinishMatch(winner,reason){
+    const match=pvpArena.match;if(!match||match.phase==='finished')return;
+    match.phase='finished';match.winner=winner;match.resultReason=reason;window.clearInterval(pvpArena.timer);window.clearTimeout(pvpArena.botTimer);pvpArena.timer=0;pvpArena.botTimer=0;pvpLog(`${match.teams[winner].name} wins — ${reason}.`);pvpPresentResult();pvpBroadcastMatch()
+  }
+  function pvpClaimReward(){
+    const match=pvpArena.match;if(!match||match.practice||match.winner!==pvpArena.localSide||pvpArena.resultHandledId===match.id)return;
+    pvpArena.resultHandledId=match.id;syncStateFromStorage();
+    if(state.pvpRewardDate!==utcDay()){state.pvpRewardDate=utcDay();state.pvpRewardedWins=0;state.pvpRewardedMatchIds=[]}
+    if(state.pvpRewardedMatchIds.includes(match.id))return;
+    if(state.pvpRewardedWins>=PVP_DAILY_WIN_CAP){$('#pvp-match-result').textContent='VICTORY · DAILY REWARD CAP REACHED';renderPvpRating();return}
+    state.pvpRewardedMatchIds.push(match.id);state.pvpRewardedMatchIds=state.pvpRewardedMatchIds.slice(-50);state.pvpRewardedWins++;state.pvpRating+=25;state.gems+=150;state.dust+=200;save();renderResources();renderPvpRating();showToast('PvP victory! +25 Rating · +150 Gems · +200 Starlight Dust.')
+  }
+  function pvpPresentResult(){
+    const match=pvpArena.match;if(!match||match.phase!=='finished')return;
+    const localWon=match.winner===pvpArena.localSide,result=$('#pvp-match-result');result.classList.remove('hidden','pvp-win','pvp-loss');result.classList.add(localWon?'pvp-win':'pvp-loss');
+    if(match.practice)result.textContent=`PRACTICE ${localWon?'VICTORY':'DEFEAT'} · NO RATING OR REWARDS`;
+    else if(localWon){pvpClaimReward();const rewarded=state.pvpRewardDate===utcDay()&&state.pvpRewardedMatchIds.includes(match.id);result.textContent=rewarded?'VICTORY · +25 RATING · +150 GEMS · +200 DUST':pvpDayWins()>=PVP_DAILY_WIN_CAP?'VICTORY · DAILY REWARD CAP REACHED':'VICTORY · REWARD RECORDED'}
+    else result.textContent='DEFEAT · MATCH COMPLETE';
+    renderPvpRating()
+  }
+  function pvpDisplayEmote(side,index){
+    if(!Number.isInteger(index)||index<0||index>=pvpEmotes.length)return;
+    const bubble=$(`#pvp-${side===pvpArena.localSide?'local':'enemy'}-emote`),emote=pvpEmotes[index];bubble.replaceChildren();const image=document.createElement('img');image.src=emote.image;image.alt='';const text=document.createElement('span');text.textContent=emote.text;bubble.append(image,text);bubble.classList.add('visible');window.clearTimeout(pvpArena.emoteTimers[side]);pvpArena.emoteTimers[side]=window.setTimeout(()=>bubble.classList.remove('visible'),2300);playTone(emote.tone,.13,'triangle',.04,emote.tone*1.25)
+  }
+  function pvpSendEmote(index){
+    const now=Date.now();if(!pvpArena.match||pvpArena.match.phase!=='battle'||now<pvpArena.emoteReadyAt)return;
+    pvpArena.emoteReadyAt=now+1400;pvpDisplayEmote(pvpArena.localSide,index);
+    if(pvpArena.role==='guest')pvpSend({type:'emote',index});
+    else if(pvpArena.role==='host')pvpSend({type:'emote',index})
+  }
+  function renderArchive(){const grid=$('#archive-grid');grid.innerHTML='';const list=characters.filter(c=>state.collection[c.id]&&(activeFilter==='ALL'||c.rarity===activeFilter));$('#archive-total').textContent=`· ${Object.values(state.collection).reduce((a,b)=>a+b,0)} pulls`;if(!list.length){grid.innerHTML='<div class="empty-archive">No characters found. Make a wish among the stars.</div>';return}list.forEach(c=>{const el=document.createElement('div');el.className='archive-card';el.setAttribute('role','button');el.setAttribute('tabindex','0');el.setAttribute('aria-label',`Inspect ${c.name}`);el.style.setProperty('--rarity',rarityColor(c.rarity));const duplicates=state.collection[c.id]-1,rank=progressionFor(c.id).awakening;el.classList.toggle('awakened',rank>0);el.innerHTML=`<img src="${c.image}" alt="${escapeHtml(c.name)}"><span>${escapeHtml(c.name)}<small>${c.rarity} · ${escapeHtml(c.element)}</small></span>${rank?`<b class="awakening-badge">★ A${rank}</b>`:''}${duplicates?`<em>+${duplicates}</em>`:''}`;setCharacterImage(el.querySelector('img'),c);el.addEventListener('click',()=>inspectCharacter(c.id));el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inspectCharacter(c.id)}});grid.append(el)})}
+  function inspectCharacter(id){inspectingId=id;renderInspector();openModal('inspector-modal')}
+  function levelCost(level){return 30+level*20}
+  function renderWeaponSlot(character){const select=$('#weapon-select'),currentId=state.equippedWeapons[character.id]||'',current=weaponById(currentId);select.replaceChildren();const empty=document.createElement('option');empty.value='';empty.textContent='— No weapon equipped —';select.append(empty);state.unlockedWeapons.map(weaponById).filter(Boolean).sort((a,b)=>a.rarity.localeCompare(b.rarity)||a.name.localeCompare(b.name)).forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity} · +${weapon.atk} ATK / +${weapon.hp} HP`;select.append(option)});select.value=currentId;$('#weapon-inventory-count').textContent=`${state.unlockedWeapons.length} UNLOCKED`;$('#weapon-current').textContent=current?`${current.name} · +${current.atk} ATK · +${current.hp} HP`:'No weapon equipped.';const signature=!!(current&&current.signature&&current.characterId===character.id);$('#signature-passive').classList.toggle('hidden',!signature);$('#signature-passive-effect').textContent=signature?`+35% Total Power · ${current.passive}`:'';const button=$('#weapon-equip');button.textContent=current&&select.value===''?'REMOVE WEAPON':'EQUIP WEAPON';button.disabled=select.value===currentId;select.onchange=()=>{button.textContent=current&&select.value===''?'REMOVE WEAPON':'EQUIP WEAPON';button.disabled=select.value===currentId}}
+  function equipWeapon(){if(!inspectingId)return;syncStateFromStorage();const weaponId=$('#weapon-select').value;if(weaponId&&!state.unlockedWeapons.includes(weaponId)){showToast('That weapon is not in your inventory.');renderInspector();return}if(weaponId)state.equippedWeapons[inspectingId]=weaponId;else delete state.equippedWeapons[inspectingId];save();renderResources();renderInspector();showToast(weaponId?`${weaponById(weaponId).name} equipped.`:'Weapon removed.')}
+  function setBarFill(selector,value,max){$(selector).style.transform=`scaleX(${Math.max(0,Math.min(1,value/max))})`}
+  function renderInspector(){if(!inspectingId)return;const c=characters.find(item=>item.id===inspectingId);if(!c)return;const p=progressionFor(c.id),rank=p.awakening,level=p.level,stats=characterStats(c),atk=stats.atk,hp=stats.hp,spd=stats.spd,basePower=Math.floor(atk*1.25+hp*.08+spd*2.5),power=Math.floor(basePower*(stats.signature?1.35:1));const nextCost=level<100?levelCost(level):0,shardCost=rank<6?awakeningCosts[rank]:0;
+    setCharacterImage($('#inspector-portrait'),c);$('#inspector-portrait').alt=c.name;decorateMotionPortrait($('#inspector-portrait'),c,$('.inspector-art'));$('#inspector-name').textContent=c.name;$('#inspector-title').textContent=c.title;$('#inspector-lore').textContent=c.lore;$('#inspector-rarity').textContent=`${c.rarity} · ${c.element.toUpperCase()}`;$('#verified-player-id-text').textContent=`S1 VERIFIED // ${state.playerId}`;$('#creator-badge').classList.toggle('hidden',!state.creatorBadge);$('.inspector-art').style.setProperty('--rarity-color',rarityColor(c.rarity));$('.inspector-art').classList.toggle('error-inspector',c.rarity==='ERROR');$('#inspector-level').textContent=String(level);$('#inspector-awakening').textContent=rank?`A${rank} · ${'★'.repeat(rank)}`:'A0 · UNAWAKENED';setBarFill('#level-progress-bar',level-1,99);
+    $('#stat-atk').textContent=atk.toLocaleString();$('#stat-hp').textContent=hp.toLocaleString();$('#stat-spd').textContent=spd.toLocaleString();$('#stat-power').textContent=power.toLocaleString();setBarFill('#bar-atk',atk,1800);setBarFill('#bar-hp',hp,13000);setBarFill('#bar-spd',spd,850);renderWeaponSlot(c);
+    $('#level-action-label').textContent=level<100?`LEVEL UP · Lv.${level} → ${level+1}`:'MAX LEVEL REACHED';$('#level-cost').textContent=level<100?`${nextCost.toLocaleString()} DUST · ${state.dust.toLocaleString()} AVAILABLE`:'Lv.100';const levelButton=$('#level-up');levelButton.disabled=level>=100||state.dust<nextCost;
+    $('#awaken-action-label').textContent=rank<6?`AWAKEN · ĐỘT PHÁ · A${rank+1}`:'AWAKENING MAX · A6';$('#awaken-cost').textContent=rank<6?`${shardCost} SHARDS · ${p.shards} AVAILABLE`:'All constellations unlocked';$('#awaken').disabled=rank>=6||p.shards<shardCost;$('#shard-count').textContent=`${p.shards} SHARDS`;
+    const passives=$('#passive-list');passives.innerHTML='';c.awakeningPassives.forEach((description,i)=>{const item=document.createElement('div');item.className=`passive-item${i<rank?' unlocked':''}`;item.innerHTML=`<b>${i<rank?'✦':'◇'} A${i+1} · ${i<rank?'UNLOCKED':'LOCKED'}</b>${escapeHtml(description)}`;passives.append(item)})
+  }
+  function awardLevel(){if(!inspectingId)return;const p=ensureProgression(inspectingId),cost=levelCost(p.level);if(p.level>=100){showToast('This character has reached Lv.100.');return}if(state.dust<cost){showToast(`Need ${cost.toLocaleString()} Starlight Dust.`);return}state.dust-=cost;p.level++;save();renderResources();renderInspector();playTone(590,.18,'triangle',.04,880);showToast(`${characters.find(c=>c.id===inspectingId).name} reached Lv.${p.level}.`)}
+  function awardAwakening(){if(!inspectingId)return;const p=ensureProgression(inspectingId);if(p.awakening>=6){showToast('This constellation is fully awakened.');return}const cost=awakeningCosts[p.awakening];if(p.shards<cost){showToast(`Need ${cost} duplicate shards to awaken.`);return}p.shards-=cost;p.awakening++;save();renderResources();renderInspector();renderArchive();screenShake(5);spawnBurst(innerWidth*.5,innerHeight*.48,'#ffe18a',90);playImpact();showToast(`${characters.find(c=>c.id===inspectingId).name} awakened to A${p.awakening}!`)}
+  function selectBanner(id){if(busy)return;const next=banners.find(b=>b.id===id);if(!next||next.id===state.bannerId)return;state.bannerId=id;renderBanner();renderBannerRateDetails();save();spawnBurst(innerWidth*.5,innerHeight*.43,next.colors[0],36,1);playTone(420,.18,'sine',.03,690)}
+  function showToast(text){const el=$('#toast');el.textContent=text;el.classList.add('show');clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>el.classList.remove('show'),2400)}
+  function ensureAudio(){if(!audio.context){const AudioContext=window.AudioContext||window.webkitAudioContext;if(AudioContext){audio.context=new AudioContext();audio.master=audio.context.createGain();audio.master.gain.value=soundEnabled?.72:0;audio.master.connect(audio.context.destination);if(audio.distortion)audio.distortion.connect(audio.master)}}if(audio.context&&audio.context.state==='suspended')audio.context.resume().catch(error=>console.warn('Audio could not resume:',error))}
+  function playTone(freq,duration,type='sine',gain=.04,endFreq){try{if(!soundEnabled)return;ensureAudio();if(!audio.context||!audio.master)return;const now=audio.context.currentTime,osc=audio.context.createOscillator(),amp=audio.context.createGain();osc.type=type;osc.frequency.setValueAtTime(freq,now);if(endFreq)osc.frequency.exponentialRampToValueAtTime(endFreq,now+duration);amp.gain.setValueAtTime(gain,now);amp.gain.exponentialRampToValueAtTime(.0001,now+duration);osc.connect(amp);amp.connect(audio.master);osc.start(now);osc.stop(now+duration)}catch(error){console.warn('Audio effect failed:',error)}}
+  function playClick(){playTone(1150,.035,'square',.018,760)}
+  function playBuildUp(){playTone(145,1.7,'sine',.045,900)}
+  function playWhoosh(){try{if(!soundEnabled)return;ensureAudio();if(!audio.context||!audio.master)return;const ac=audio.context,length=Math.floor(ac.sampleRate*.8),buffer=ac.createBuffer(1,length,ac.sampleRate),samples=buffer.getChannelData(0);for(let i=0;i<length;i++)samples[i]=(Math.random()*2-1)*(1-i/length);const source=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain(),now=ac.currentTime;source.buffer=buffer;filter.type='lowpass';filter.frequency.setValueAtTime(220,now);filter.frequency.exponentialRampToValueAtTime(3800,now+.8);gain.gain.setValueAtTime(.0001,now);gain.gain.linearRampToValueAtTime(.12,now+.22);gain.gain.exponentialRampToValueAtTime(.0001,now+.8);source.connect(filter);filter.connect(gain);gain.connect(audio.master);source.start(now);source.stop(now+.8)}catch(error){console.warn('Meteor audio failed:',error)}}
+  function playSoftWhoosh(){try{if(!soundEnabled)return;ensureAudio();if(!audio.context||!audio.master)return;const ac=audio.context,length=Math.floor(ac.sampleRate*.2),buffer=ac.createBuffer(1,length,ac.sampleRate),samples=buffer.getChannelData(0);for(let i=0;i<length;i++)samples[i]=(Math.random()*2-1)*(1-i/length);const source=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain(),now=ac.currentTime;source.buffer=buffer;filter.type='lowpass';filter.frequency.setValueAtTime(1500,now);filter.frequency.exponentialRampToValueAtTime(280,now+.2);gain.gain.setValueAtTime(.0001,now);gain.gain.linearRampToValueAtTime(.035,now+.035);gain.gain.exponentialRampToValueAtTime(.0001,now+.2);source.connect(filter);filter.connect(gain);gain.connect(audio.master);source.start(now);source.stop(now+.2)}catch(error){console.warn('Card whoosh failed:',error)}}
+  function playCardFlip(rarity){if(rarity==='SSR'){playTone(880,.28,'sine',.06,1320);window.setTimeout(()=>playTone(1100,.35,'triangle',.04,1760),45);window.setTimeout(()=>playTone(1320,.42,'sine',.035,1980),95)}else if(rarity==='R'||rarity==='SR')playSoftWhoosh();else playClick()}
+  function playRareFanfare(rarity){if(rarity==='SECRET'){[660,880,1100,1320].forEach((freq,index)=>window.setTimeout(()=>playTone(freq,.42,'sine',.055,freq*1.25),index*115))}else playErrorGlitch()}
+  function playImpact(){playTone(95,.65,'sine',.16,42);window.setTimeout(()=>playTone(760,.5,'triangle',.065,1200),75);window.setTimeout(()=>playTone(510,.7,'sine',.035,890),125)}
+  function playErrorGlitch(){try{if(!soundEnabled)return;ensureAudio();const ac=audio.context;if(!ac||!audio.master)return;if(!audio.glitchNoise){const length=Math.floor(ac.sampleRate*.24);audio.glitchNoise=ac.createBuffer(1,length,ac.sampleRate);const noise=audio.glitchNoise.getChannelData(0);for(let i=0;i<length;i++)noise[i]=(Math.random()*2-1)*(1-i/length);const curve=new Float32Array(256);for(let i=0;i<curve.length;i++){const value=(i*2)/(curve.length-1)-1;curve[i]=Math.tanh(value*4)}audio.distortion=ac.createWaveShaper();audio.distortion.curve=curve;audio.distortion.oversample='2x';audio.distortion.connect(audio.master)}const now=ac.currentTime,noise=ac.createBufferSource(),noiseGain=ac.createGain(),bass=ac.createOscillator(),bassGain=ac.createGain();noise.buffer=audio.glitchNoise;noiseGain.gain.setValueAtTime(.11,now);noiseGain.gain.exponentialRampToValueAtTime(.001,now+.24);noise.connect(noiseGain);noiseGain.connect(audio.distortion);bass.type='sawtooth';bass.frequency.setValueAtTime(74,now);bass.frequency.exponentialRampToValueAtTime(28,now+.42);bassGain.gain.setValueAtTime(.18,now);bassGain.gain.exponentialRampToValueAtTime(.001,now+.43);bass.connect(bassGain);bassGain.connect(audio.distortion);noise.start(now);noise.stop(now+.24);bass.start(now);bass.stop(now+.44)}catch(error){console.warn('ERROR audio effect failed:',error)}}
+  function screenShake(strength=5){document.body.style.setProperty('--shake-strength',`${strength}px`);document.body.classList.remove('shake');void document.body.offsetWidth;document.body.classList.add('shake');window.setTimeout(()=>document.body.classList.remove('shake'),500)}
+  function resize(){const dpr=Math.min(window.devicePixelRatio||1,2);canvas.width=Math.floor(innerWidth*dpr);canvas.height=Math.floor(innerHeight*dpr);canvas.style.width=`${innerWidth}px`;canvas.style.height=`${innerHeight}px`;ctx.setTransform(dpr,0,0,dpr,0,0)}
+  function spawnBurst(x,y,color,amount=35,kind=0){for(let i=0;i<amount;i++){let p=null;for(let attempt=0;attempt<pool.length;attempt++){const index=(particleCursor+attempt)%pool.length;if(!pool[index].active){p=pool[index];particleCursor=(index+1)%pool.length;break}}if(!p)break;const a=Math.random()*Math.PI*2,s=kind===1?1+Math.random()*2:1.5+Math.random()*4;p.active=true;p.x=x;p.y=y;p.vx=Math.cos(a)*s;p.vy=Math.sin(a)*s;p.life=p.maxLife=.45+Math.random()*.95;p.size=1+Math.random()*2.2;p.color=color;p.kind=kind}}
+  function spawnShock(x,y,color){for(const s of shockPool){if(s.active)continue;s.active=true;s.x=x;s.y=y;s.radius=8;s.speed=410;s.life=s.maxLife=.72;s.color=color;break}}
+  function spawnLightning(x,y){for(const bolt of boltPool){if(bolt.active)continue;bolt.active=true;bolt.life=bolt.maxLife=.22;bolt.count=12;let bx=x+(Math.random()-.5)*innerWidth*.7,by=0;bolt.points[0]=bx;bolt.points[1]=by;for(let i=1;i<bolt.count;i++){bx+=(x-bx)/(bolt.count-i)+(Math.random()-.5)*46;by=y*(i/(bolt.count-1));bolt.points[i*2]=bx;bolt.points[i*2+1]=by}break}}
+  function beginImpact(){impactDone=true;screenShake(cutsceneBest==='ERROR'?13:cutsceneBest==='SECRET'?11:cutsceneBest==='SSR'?8:5);spawnShock(innerWidth*.5,innerHeight*.55,meteorColor);spawnShock(innerWidth*.5,innerHeight*.55,'#ffffff');spawnBurst(innerWidth*.5,innerHeight*.55,meteorColor,cutsceneBest==='ERROR'?180:cutsceneBest==='SECRET'?170:95);const flash=$('#impact-flash');flash.classList.remove('flash','monochrome');void flash.offsetWidth;flash.classList.add('flash');window.setTimeout(()=>{flash.classList.remove('flash');flash.classList.add('monochrome')},90);if(cutsceneBest==='SECRET'){meteorColor='#ff5bd6';spawnLightning(innerWidth*.5,innerHeight*.48);spawnLightning(innerWidth*.47,innerHeight*.5);playImpact()}else if(cutsceneBest==='SSR')playTone(95,.72,'sine',.2,32);else if(cutsceneBest==='SR'){for(let i=0;i<4;i++)spawnLightning(innerWidth*.5+(Math.random()-.5)*innerWidth*.5,innerHeight*.5+(Math.random()-.5)*innerHeight*.5);playTone(180,.32,'sawtooth',.09,55)}else if(cutsceneBest==='R')playTone(880,.45,'sine',.055,1320)}
+  function startErrorGlitch(t){errorGlitchStarted=t;meteorColor='#ff003c';if(!errorCanvasSnapshot)errorCanvasSnapshot=document.createElement('canvas');errorCanvasSnapshot.width=canvas.width;errorCanvasSnapshot.height=canvas.height;const snapshotContext=errorCanvasSnapshot.getContext('2d');if(snapshotContext)snapshotContext.drawImage(canvas,0,0);document.body.classList.add('error-glitch');screenShake(13);$('#error-glitch-overlay').classList.add('active');$('#error-glitch-overlay>b').textContent='SYSTEM CORRUPTION';$('#error-glitch-overlay strong').textContent='FATAL_ERROR // 0xDEAD_REALITY';$('#cutscene-stage').textContent='SYSTEM OVERRIDE // 0xDEAD_REALITY';$('#cutscene-caption').textContent='ARCHIVE INTEGRITY COMPROMISED';document.body.classList.add('error-invert');window.setTimeout(()=>document.body.classList.remove('error-invert'),150);let codeStream=$('.error-code-stream');if(!codeStream){codeStream=document.createElement('div');codeStream.className='error-code-stream';codeStream.setAttribute('aria-hidden','true');$('#error-glitch-overlay').append(codeStream)}codeStream.textContent='0xDEAD_REALITY  //  0x004F  //  0xDEAD_REALITY  //  0x7F00  //  0xDEAD_REALITY';for(let i=0;i<glitchBars.length;i++){const bar=glitchBars[i];bar.x=Math.random()*innerWidth;bar.y=Math.random()*innerHeight;bar.w=35+Math.random()*Math.min(460,innerWidth*.7);bar.h=2+Math.random()*13;bar.offset=Math.random()*90;bar.color=i%2;bar.label=i%3===0?'0xDEAD_REALITY':i%3===1?'ERR//00':'1100 0100'}spawnBurst(innerWidth*.5,innerHeight*.5,'#ff003c',90,1);spawnBurst(innerWidth*.5,innerHeight*.5,'#00f0ff',70,1);spawnLightning(innerWidth*.5,innerHeight*.5);playErrorGlitch()}
+  function drawErrorGlitch(t){ctx.save();ctx.globalAlpha=.16;ctx.fillStyle='#ff003c';ctx.fillRect(0,0,innerWidth,innerHeight);ctx.globalAlpha=1;for(let i=0;i<glitchBars.length;i++){const bar=glitchBars[i],jitter=Math.sin(t*.047+i*17)*11,x=bar.x+jitter;ctx.globalAlpha=.32+(Math.sin(t*.023+i*9)+1)*.18;ctx.fillStyle=bar.color?'#00f0ff':'#ff003c';ctx.fillRect(x+(bar.color?4:-4),bar.y,bar.w,bar.h);ctx.fillStyle='#090a0f';ctx.globalAlpha=.85;ctx.fillRect(x,bar.y+bar.h*.58,bar.w*.83,Math.max(1,bar.h*.25));ctx.globalAlpha=.9;ctx.fillStyle=bar.color?'#ff003c':'#00f0ff';ctx.font='10px monospace';ctx.fillText(bar.label,x+bar.offset,bar.y-2)}ctx.restore()}
+  function drawCircle(radius,rotation,color,alpha){ctx.save();ctx.translate(innerWidth*.5,innerHeight*.48);ctx.rotate(rotation);ctx.scale(1,.43);ctx.globalAlpha=alpha;ctx.strokeStyle=color;ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);ctx.stroke();ctx.lineWidth=.7;ctx.beginPath();ctx.arc(0,0,radius*.79,0,Math.PI*2);ctx.stroke();for(let i=0;i<16;i++){ctx.rotate(Math.PI/8);ctx.beginPath();ctx.moveTo(0,radius*.79);ctx.lineTo(0,radius);ctx.stroke();ctx.beginPath();ctx.moveTo(-radius*.12,radius*.88);ctx.lineTo(0,radius*.76);ctx.lineTo(radius*.12,radius*.88);ctx.stroke()}ctx.restore()}
+  function drawMagicStreams(t,progress){ctx.save();ctx.translate(innerWidth*.5,innerHeight*.48);ctx.globalAlpha=.2+progress*.48;ctx.strokeStyle='#d9c7ff';ctx.lineWidth=1;for(let i=0;i<8;i++){const angle=t*.0005+i*Math.PI/4,outer=240-progress*105,inner=28+progress*24,x=Math.cos(angle)*outer,y=Math.sin(angle)*outer*.43;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(Math.cos(angle+1.2)*outer*.38,Math.sin(angle+1.2)*outer*.24,Math.cos(angle)*inner,Math.sin(angle)*inner*.43);ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x+(Math.cos(angle)*-outer*.45),y+(Math.sin(angle)*-outer*.19),2+progress*1.5,0,Math.PI*2);ctx.fill()}ctx.restore()}
+  function drawSky(t){const backgrounds={R:['#07152c','#10294b','#050914'],SR:['#180d35','#49226c','#10091f'],SSR:['#fff4bc','#d99c27','#2d1908'],SECRET:['#0b193f','#542875','#08101e'],ERROR:['#260912','#100b18','#050609']},colors=backgrounds[cutsceneBest],gradient=ctx.createLinearGradient(0,0,0,innerHeight);gradient.addColorStop(0,colors[0]);gradient.addColorStop(.55,colors[1]);gradient.addColorStop(1,colors[2]);ctx.fillStyle=gradient;ctx.fillRect(0,0,innerWidth,innerHeight);if(cutsceneBest==='SR'){for(let i=0;i<4;i++){const x=innerWidth*(.2+i*.2)+Math.sin(t*.0003+i)*80,y=innerHeight*(.25+(i%2)*.42),cloud=ctx.createRadialGradient(x,y,5,x,y,innerWidth*.32);cloud.addColorStop(0,'rgba(185,94,255,.2)');cloud.addColorStop(1,'rgba(100,40,180,0)');ctx.fillStyle=cloud;ctx.fillRect(0,0,innerWidth,innerHeight)}}else if(cutsceneBest==='SSR'){const glow=ctx.createRadialGradient(innerWidth*.5,innerHeight*.53,5,innerWidth*.5,innerHeight*.53,innerWidth*.55);glow.addColorStop(0,'rgba(255,255,235,.82)');glow.addColorStop(.35,'rgba(255,214,105,.28)');glow.addColorStop(1,'rgba(255,183,45,0)');ctx.fillStyle=glow;ctx.fillRect(0,0,innerWidth,innerHeight)}else if(cutsceneBest==='SECRET'){for(let i=0;i<7;i++){const x=innerWidth*(i/6),beam=ctx.createLinearGradient(x,0,x+innerWidth*.18,innerHeight);beam.addColorStop(0,['#ff4f97','#ffae42','#f7f04f','#57ffb1','#4de5ff','#6877ff','#cd65ff'][i]+'66');beam.addColorStop(1,'transparent');ctx.fillStyle=beam;ctx.fillRect(x-innerWidth*.09,0,innerWidth*.18,innerHeight)}}for(const s of stars){ctx.fillStyle=cutsceneBest==='SSR'?'#fff7d4':cutsceneBest==='SECRET'?'#f1eaff':'#fff';ctx.globalAlpha=s.alpha*(.55+Math.sin(t*.002+s.twinkle)*.35);ctx.fillRect(s.x*innerWidth,s.y*innerHeight,s.size*(cutsceneBest==='SSR'?1.5:1),s.size*(cutsceneBest==='SSR'?1.5:1))}ctx.globalAlpha=1}
+  function drawMeteor(mx,my,t,color=meteorColor,size=1){ctx.save();ctx.globalAlpha=1;ctx.shadowBlur=27*size;ctx.shadowColor=color;ctx.strokeStyle=color;ctx.lineWidth=12*size;ctx.beginPath();ctx.moveTo(mx-112*size,my-77*size);ctx.lineTo(mx,my);ctx.stroke();ctx.shadowBlur=14;ctx.strokeStyle='#fff';ctx.lineWidth=3*size;ctx.beginPath();ctx.moveTo(mx-31*size,my-22*size);ctx.lineTo(mx,my);ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(mx,my,6*size,0,Math.PI*2);ctx.fill();ctx.restore();if(t-lastTrail>36){lastTrail=t;spawnBurst(mx,my,color,3,1)}}
+  function drawCutscene(t){const age=t-cutsceneStarted;if(cutsceneBest==='ERROR'&&age>=2600&&!errorGlitchStarted)startErrorGlitch(t);setStage(age<1800?0:age<3400?1:2);if(cutsceneBest==='ERROR'&&errorGlitchStarted){if(errorCanvasSnapshot)ctx.drawImage(errorCanvasSnapshot,0,0,innerWidth,innerHeight);drawErrorGlitch(t);return}drawSky(t);const charge=Math.min(1,age/1800),circleColor=cutsceneBest==='R'?'#5be7ff':cutsceneBest==='SR'?'#c885ff':cutsceneBest==='SSR'?'#fff0a1':cutsceneBest==='SECRET'?'#e6caff':'#ff003c';drawCircle(60+charge*190,t*.00065,circleColor,.7);drawCircle(46+charge*146,-t*.0011,'#ffffff',.32);drawCircle(30+charge*94,t*.0015,circleColor,.26);drawMagicStreams(t,charge);
+    if(cutsceneBest==='SSR'){for(let i=0;i<4;i++){ctx.save();ctx.translate(innerWidth*.5,innerHeight*.5);ctx.rotate(t*.00025+i*Math.PI/4);ctx.strokeStyle='rgba(255,240,170,.65)';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,150+i*33,36+i*9,0,0,Math.PI*2);ctx.stroke();ctx.restore()}}
+    if(cutsceneBest==='SR'){ctx.save();ctx.globalAlpha=.65;for(let i=0;i<4;i++){const angle=t*.001+i*Math.PI/2;drawCircle(245+i*18,angle,'#d78cff',.28)}ctx.restore()}
+    const flight=Math.max(0,Math.min(1,(age-1800)/1600)),mx=innerWidth*(.15+.34*flight),my=innerHeight*(.10+.4*flight);
+    if(age>=1800&&age<3400){if(!fakeoutDone){fakeoutDone=true;playWhoosh()}if(cutsceneBest==='SR'){drawMeteor(mx-48*Math.sin(t*.004),my,t,'#b861ff',.92);drawMeteor(mx+48*Math.sin(t*.004),my-28,t,'#e8a5ff',.72);for(let i=0;i<3;i++){const a=t*.01+i*2.1;ctx.strokeStyle='#d886ff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(mx,my,30+i*12,a,a+1.4);ctx.stroke()}}else if(cutsceneBest==='SSR'){drawMeteor(mx,my,t,'#fff3b0',1.45);ctx.fillStyle='#fff8d8';ctx.globalAlpha=.35;ctx.beginPath();ctx.arc(mx,my,45+Math.sin(t*.02)*9,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}else if(cutsceneBest==='SECRET'){drawMeteor(mx,my,t,'#f7f2ff',1.2)}else drawMeteor(mx,my,t,'#52e8ff',.8)}
+    if(age>=3400){const centerX=innerWidth*.5,centerY=innerHeight*.5;if(cutsceneBest==='SSR'&&age<4100){drawMeteor(centerX,centerY,t,'#fff7ce',2);const flare=ctx.createRadialGradient(centerX,centerY,2,centerX,centerY,innerWidth*.42);flare.addColorStop(0,'rgba(255,255,240,.9)');flare.addColorStop(1,'rgba(255,198,61,0)');ctx.fillStyle=flare;ctx.fillRect(0,0,innerWidth,innerHeight)}else if(cutsceneBest==='SECRET'){if(!impactDone){impactDone=true;spawnShock(centerX,centerY,'#ffffff');['#ff305b','#ff9d2e','#fff23d','#45ed7b','#37dfff','#4d79ff','#bd4dff'].forEach(color=>{for(let i=0;i<3;i++)spawnBurst(centerX,centerY,color,15,1)});playTone(150,.8,'sine',.16,35)}ctx.save();for(let i=0;i<7;i++){const angle=i*Math.PI*2/7+Math.sin(t*.001)*.08;ctx.strokeStyle=['#ff305b','#ff9d2e','#fff23d','#45ed7b','#37dfff','#4d79ff','#bd4dff'][i];ctx.globalAlpha=.7;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(centerX,centerY);ctx.lineTo(centerX+Math.cos(angle)*innerWidth,centerY+Math.sin(angle)*innerHeight);ctx.stroke();const shardX=centerX+Math.cos(angle)*(age-3400)*.34,shardY=centerY+Math.sin(angle)*(age-3400)*.34;ctx.globalAlpha=Math.max(0,1-(age-3400)/1500);ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.moveTo(shardX,shardY);ctx.lineTo(shardX+Math.cos(angle+.6)*14,shardY+Math.sin(angle+.6)*14);ctx.lineTo(shardX+Math.cos(angle-.6)*10,shardY+Math.sin(angle-.6)*10);ctx.closePath();ctx.fill()}ctx.restore()}else if(cutsceneBest==='SR'){if(!impactDone)beginImpact();drawMeteor(centerX,centerY,t,'#dba0ff',1)}else if(cutsceneBest==='R'){if(!impactDone)beginImpact();drawMeteor(centerX,centerY,t,'#76f5ff',.72)}else if(cutsceneBest==='SSR'&&age>=4100){if(!impactDone)beginImpact();drawMeteor(centerX,centerY,t,'#fff7ce',1.8)}}}
+  function frame(t){requestAnimationFrame(frame);if(!last)last=t;frameAccumulator=Math.min(frameAccumulator+Math.min(t-last,.05*1000),FRAME_STEP*3);last=t;if(frameAccumulator<FRAME_STEP)return;const steps=Math.min(3,Math.floor(frameAccumulator/FRAME_STEP)),dt=steps/60;frameAccumulator-=steps*FRAME_STEP;fpsFrames++;fpsTime+=dt;if(fpsTime>=.5){$('#fps').textContent=String(Math.min(60,Math.round(fpsFrames/fpsTime)));fpsFrames=0;fpsTime=0}if(t-lastFarmUiRefresh>=500){lastFarmUiRefresh=t;updateFarmTimers()}updateRaidBattle(t);updateWorldBossBattle(t);ctx.clearRect(0,0,innerWidth,innerHeight);
+    if(phase==='cutscene'){drawCutscene(t);if(t-cutsceneStarted>=CUTSCENE_MS)finishCutscene()}
+    for(const s of shockPool){if(!s.active)continue;s.life-=dt;if(s.life<=0){s.active=false;continue}s.radius+=s.speed*dt;ctx.globalAlpha=s.life/s.maxLife;ctx.strokeStyle=s.color;ctx.lineWidth=2+s.life*2;ctx.beginPath();ctx.ellipse(s.x,s.y,s.radius,s.radius*.46,0,0,Math.PI*2);ctx.stroke()}
+    for(const bolt of boltPool){if(!bolt.active)continue;bolt.life-=dt;if(bolt.life<=0){bolt.active=false;continue}ctx.globalAlpha=bolt.life/bolt.maxLife;ctx.strokeStyle='#f0e2ff';ctx.lineWidth=2;ctx.shadowBlur=15;ctx.shadowColor='#bc7fff';ctx.beginPath();for(let i=0;i<bolt.count;i++)i?ctx.lineTo(bolt.points[i*2],bolt.points[i*2+1]):ctx.moveTo(bolt.points[0],bolt.points[1]);ctx.stroke();ctx.shadowBlur=0}
+    for(const p of pool){if(!p.active)continue;p.life-=dt;if(p.life<=0){p.active=false;continue}p.x+=p.vx*dt*60;p.y+=p.vy*dt*60;p.vx*=.985;p.vy*=.985;ctx.globalAlpha=Math.min(1,p.life*2)*(p.life/p.maxLife);ctx.fillStyle=p.color;if(p.kind)ctx.fillRect(p.x,p.y,p.size*.8,p.size*5);else{ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill()}}ctx.globalAlpha=1
+  }
+  const FRAME_STEP=1000/60;let last=0,fpsFrames=0,fpsTime=0,frameAccumulator=0;
+  $('#sound-toggle').addEventListener('click',toggleSound);renderSoundToggle();
+  $('.brand').addEventListener('click',adminToggleLogoTrigger);
+  document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.shiftKey&&event.altKey&&event.key.toLowerCase()==='a'&&!event.repeat){event.preventDefault();openAdminLogin()}});
+  $('#admin-login-form').addEventListener('submit',authenticateAdmin);
+  $('#admin-grant-gems').addEventListener('click',()=>commitAdminChange(()=>{state.gems+=10000},'+10,000 Gems granted.'));
+  $('#admin-grant-dust').addEventListener('click',()=>commitAdminChange(()=>{state.dust+=5000},'+5,000 Starlight Dust granted.'));
+  $('#admin-refill-reset').addEventListener('click',adminRefillAndReset);
+  $('#admin-unlock-character').addEventListener('click',adminUnlockCharacter);
+  $('#admin-awaken-character').addEventListener('click',adminAwakenCharacter);
+  $('#admin-grant-weapon').addEventListener('click',adminGrantSignatureWeapon);
+  $('#admin-force-secret').addEventListener('click',()=>toggleAdminForceRarity('SECRET'));
+  $('#admin-force-error').addEventListener('click',()=>toggleAdminForceRarity('ERROR'));
+  $('#admin-creator-badge').addEventListener('click',adminToggleCreatorBadge);
+  $('#transfer-open').addEventListener('click',()=>{exportSaveTransfer();openModal('transfer-modal')});
+  $('#save-export-copy').addEventListener('click',async()=>{const code=$('#save-export-code').value;if(!code){exportSaveTransfer()}try{await navigator.clipboard.writeText($('#save-export-code').value);$('#save-transfer-status').textContent='Transfer code copied to clipboard.'}catch(error){$('#save-transfer-status').textContent='Clipboard access unavailable. Select and copy the exported code manually.';console.warn('Could not copy save transfer code:',error)}});
+  $('#save-import-button').addEventListener('click',importSaveTransfer);
+  $('#save-import-code').addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter')importSaveTransfer()});
+  $('#giftcode-open').addEventListener('click',()=>{openModal('giftcode-modal');$('#giftcode-input').focus()});
+  $('#giftcode-redeem').addEventListener('click',redeemGiftcode);
+  $('#giftcode-input').addEventListener('keydown',event=>{if(event.key==='Enter')redeemGiftcode()});
+  $('#pvp-open').addEventListener('click',pvpOpenArena);$('#pvp-close').addEventListener('click',pvpCloseArena);
+  $('#pvp-roster-grid').addEventListener('click',event=>{const card=event.target.closest('button[data-character]');if(card)pvpToggleRosterCharacter(card.dataset.character)});
+  $('#pvp-create-room').addEventListener('click',pvpCreateRoom);$('#pvp-join-room').addEventListener('click',pvpJoinRoom);$('#pvp-practice').addEventListener('click',pvpStartPractice);
+  $('#pvp-room-input').addEventListener('keydown',event=>{if(event.key==='Enter')pvpJoinRoom()});
+  $('#pvp-copy-code').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(pvpArena.roomCode);pvpSetConnectionStatus(`Room code ${pvpArena.roomCode} copied.`)}catch(error){pvpSetConnectionStatus('Clipboard access unavailable. Select and copy the room code manually.');console.warn('Could not copy PvP room code:',error)}});
+  $('#pvp-local-team').addEventListener('click',event=>{const card=event.target.closest('button[data-unit-id]');if(!card||card.disabled||!pvpArena.match||pvpArena.match.turnOwner!==pvpArena.localSide)return;pvpArena.activeUnitId=card.dataset.unitId;pvpRenderBattle()});
+  $('#pvp-enemy-team').addEventListener('click',event=>{const card=event.target.closest('button[data-unit-id]');if(!card||card.disabled||!pvpArena.match||pvpArena.match.turnOwner!==pvpArena.localSide)return;pvpArena.targetId=card.dataset.unitId;pvpRenderBattle()});
+  $('#pvp-basic').addEventListener('click',()=>pvpSubmitAction('basic'));$('#pvp-skill').addEventListener('click',()=>pvpSubmitAction('skill'));$('#pvp-guard').addEventListener('click',()=>pvpSubmitAction('guard'));$('#pvp-ultimate').addEventListener('click',()=>pvpSubmitAction('ultimate'));
+  document.querySelectorAll('.pvp-emote').forEach(button=>button.addEventListener('click',()=>pvpSendEmote(Number(button.dataset.emote))));
+  document.addEventListener('click',event=>{if(event.target.closest('button')&&!event.target.closest('#sound-toggle,#pull-one,#pull-ten'))playClick()});
+  $('#pull-one').addEventListener('click',()=>summon(1));$('#pull-ten').addEventListener('click',()=>summon(10));
+  $('#daily-claim').addEventListener('click',claimDaily);$('#farm-open').addEventListener('click',()=>{renderFarm();openModal('rift-modal')});
+  $('#expedition-slots').addEventListener('click',event=>{const button=event.target.closest('button[data-character]');if(button)toggleExpeditionCharacter(button.dataset.character)});
+  $('#expedition-deploy').addEventListener('click',deployExpedition);$('#expedition-claim').addEventListener('click',claimExpedition);$('#raid-start').addEventListener('click',beginRaid);$('#world-boss-start').addEventListener('click',startWorldBoss);$('#weapon-equip').addEventListener('click',equipWeapon);
+  $('#raid-stage-list').addEventListener('click',event=>{const button=event.target.closest('button[data-stage]');if(!button||button.disabled)return;selectedRaidStage=Number(button.dataset.stage);raidResultMessage='';renderRaidStages();renderRaidSquad();updateFarmTimers()});
+  $('#banner-selector').addEventListener('click',e=>{const tab=e.target.closest('[data-banner]');if(tab)selectBanner(tab.dataset.banner)});
+  $('#archive-open').addEventListener('click',()=>{renderArchive();openModal('archive-modal')});$('#rates-open').addEventListener('click',()=>{renderBannerRateDetails();openModal('rates-modal')});
+  $('#level-up').addEventListener('click',awardLevel);$('#awaken').addEventListener('click',awardAwakening);
+  $('#rarity-filters').addEventListener('click',e=>{const b=e.target.closest('[data-rarity]');if(!b)return;activeFilter=b.dataset.rarity;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));renderArchive()});
+  document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
+  document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m){if(m.id==='pvp-modal')pvpCloseArena();else closeModal(m.id)}}));
+  $('#reveal-all').addEventListener('click',revealAll);$('#skip-cutscene').addEventListener('click',skipSequence);
+  $('#continue').addEventListener('click',finishReveal);$('#secret-close').addEventListener('click',closeSecret);
+  $('#secret-overlay').addEventListener('click',e=>{if(!e.target.closest('#secret-close'))closeSecret()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal').forEach(m=>m.classList.add('hidden'));if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
+  window.addEventListener('storage',event=>{if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector()});
+  initializePortraitMotion();resize();window.addEventListener('resize',resize,{passive:true});renderBanner();renderBannerRateDetails();renderResources();save();if(integrityViolation){integrityViolation=false;showIntegrityWarning()}requestAnimationFrame(frame);
+})();
