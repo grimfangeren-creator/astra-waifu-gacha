@@ -8,11 +8,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
   <div id="integrity-warning" class="integrity-warning hidden" role="alert"></div>
+  <div id="security-lockdown" class="security-lockdown hidden" role="alert" aria-live="assertive" aria-hidden="true">
+    <div class="security-lockdown-panel">
+      <span class="security-lockdown-sigil" aria-hidden="true">⌁</span>
+      <strong>SYSTEM SECURITY LOCKDOWN</strong>
+      <p>SYSTEM SECURITY LOCKDOWN // DEVTOOLS DETECTED — Close Developer Tools to resume.</p>
+    </div>
+  </div>
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="Astra home"><span class="brand-mark">✳</span><span>ASTRA<small>CELESTIAL ARCHIVE</small></span></a>
@@ -331,6 +338,6 @@
   <script src="data.js?v=7"></script>
   <script src="artGenerator.js?v=2"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
-  <script src="game.js?v=14"></script>
+  <script src="game.js?v=15"></script>
 </body>
 </html>

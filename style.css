@@ -214,3 +214,15 @@ body.error-glitch .cutscene-hud:after{content:"";position:fixed;z-index:3;inset:
 .weapon-refinement .progress-button{min-height:31px;padding:6px 9px;border-color:#927945;color:#ffe4a8;font-size:7px}
 .weapon-refinement .progress-button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:430px){.weapon-refinement{grid-template-columns:1fr}.weapon-refinement .progress-button{width:100%}}
+.security-lockdown{position:fixed;z-index:10000;inset:0;display:grid;place-items:center;overflow:hidden;padding:24px;background:radial-gradient(ellipse at 50% 48%,rgba(112,6,25,.94),rgba(24,4,12,.985) 68%),#10060b;color:#fff0f2;isolation:isolate}
+.security-lockdown:before,.security-lockdown:after{position:absolute;inset:0;pointer-events:none;content:""}
+.security-lockdown:before{opacity:.38;background:repeating-linear-gradient(0deg,transparent 0 5px,rgba(255,41,72,.14) 6px 7px,transparent 8px 13px);animation:security-scan 5s linear infinite}
+.security-lockdown:after{opacity:.35;background:linear-gradient(90deg,transparent 0 19%,rgba(255,29,61,.2) 19.1% 19.25%,transparent 19.4% 78%,rgba(0,229,255,.12) 78.1% 78.25%,transparent 78.4%)}
+.security-lockdown-panel{position:relative;z-index:1;width:min(620px,92vw);padding:clamp(25px,6vw,52px);border:1px solid rgba(255,84,107,.7);background:linear-gradient(145deg,rgba(40,8,18,.95),rgba(11,8,15,.94));box-shadow:0 0 0 1px rgba(0,239,255,.15),0 0 45px rgba(255,0,55,.28),0 24px 90px #000c;text-align:center}
+.security-lockdown-sigil{display:block;color:#ff4564;font:64px/1 var(--mono);text-shadow:0 0 24px #ff003c;animation:security-pulse 1.1s ease-in-out infinite alternate}
+.security-lockdown-panel strong{display:block;margin-top:15px;color:#ffb7c2;font:700 clamp(10px,2.4vw,15px) var(--mono);letter-spacing:clamp(1px,.6vw,4px);text-shadow:1px 0 #00e5ff,-1px 0 #ff003c}
+.security-lockdown-panel p{margin:16px 0 0;color:#f3dbe0;font:clamp(9px,2.1vw,12px)/1.9 var(--mono);letter-spacing:.45px}
+.security-admin-login .security-lockdown{z-index:39}
+@keyframes security-scan{to{transform:translateY(13px)}}
+@keyframes security-pulse{to{opacity:.62;transform:scale(.96);filter:drop-shadow(0 0 11px #ff003c)}}
+@media(prefers-reduced-motion:reduce){.security-lockdown:before,.security-lockdown-sigil{animation:none}}
