@@ -517,12 +517,82 @@
       if(!(error instanceof SyntaxError))console.warn('Save import rejected:',error)
     }
   }
-  function redeemGiftcode(){
+  function grantShaulaFull(source){
+    const granted={
+      ...source,
+      collection:{...(isRecord(source.collection)?source.collection:{})},
+      progression:{...(isRecord(source.progression)?source.progression:{})},
+      unlockedWeapons:Array.isArray(source.unlockedWeapons)?[...source.unlockedWeapons]:[],
+      weaponRefinements:{...(isRecord(source.weaponRefinements)?source.weaponRefinements:{})},
+      equippedWeapons:{...(isRecord(source.equippedWeapons)?source.equippedWeapons:{})},
+      redeemedGiftcodes:Array.isArray(source.redeemedGiftcodes)?[...source.redeemedGiftcodes]:[],
+      pvpRating:Number.isFinite(source.pvpRating)?source.pvpRating:defaults.pvpRating
+    };
+    const shaulaCharacters=characters.filter(character=>character.name==='Shaula'||character.name==='Shaula Scorpion');
+    if(!shaulaCharacters.length)throw new Error('Shaula characters are missing from the roster.');
+    for(const character of characters){
+      const current=granted.progression[character.id]||{};
+      granted.collection[character.id]=Math.max(13,Number.isFinite(granted.collection[character.id])?granted.collection[character.id]:0);
+      granted.progression[character.id]={...current,level:100,upgradeLevel:economy.characterUpgrade.maxLevel,awakening:6}
+    }
+    for(const character of shaulaCharacters){
+      const signature=weapons.find(weapon=>weapon.signature&&weapon.characterId===character.id);
+      if(!signature)throw new Error(`Missing signature weapon for ${character.name}.`);
+      if(!granted.unlockedWeapons.includes(signature.id))granted.unlockedWeapons.push(signature.id);
+      granted.weaponRefinements[signature.id]=5;
+      granted.equippedWeapons[character.id]=signature.id
+    }
+    if(!granted.redeemedGiftcodes.includes('SHAULAFULL'))granted.redeemedGiftcodes.push('SHAULAFULL');
+    granted.integrityVersion=8;granted.integrity=checksumFor(granted);
+    return granted
+  }
+  async function redeemShaulaFullCloud(){
+    if(!cloudUser||!cloudSdk||cloudHydratedUid!==cloudUser.uid)throw new Error('Wait for your Cloud save to finish loading before redeeming this code.');
+    const reference=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid);
+    return cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+      const snapshot=await transaction.get(reference);
+      if(!snapshot.exists())throw new Error('Cloud profile is not ready.');
+      const profile=snapshot.data();
+      if(profile.isBanned===true)throw new Error(profile.banReason||'Account suspended.');
+      const base=profile.savedState&&hasValidIntegrity(profile.savedState)?profile.savedState:recoverCloudSave(profile);
+      if(!base)throw new Error('Existing Cloud save cannot be safely recovered.');
+      if((Array.isArray(base.redeemedGiftcodes)&&base.redeemedGiftcodes.includes('SHAULAFULL'))
+        ||(Array.isArray(profile.usedCodes)&&profile.usedCodes.includes('SHAULAFULL')))return {already:true,payload:base};
+      const payload=grantShaulaFull(base),fields=cloudProfileFields(payload,profile.username||cloudUsername.toLowerCase());
+      fields.pvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
+      fields.pvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(fields.pvpWins,profile.pvpMatches):fields.pvpWins;
+      fields.pvpRecentMatchIds=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+      fields.isBanned=profile.isBanned===true;fields.banReason=typeof profile.banReason==='string'?profile.banReason:'';
+      transaction.update(reference,fields);
+      return {already:false,payload}
+    })
+  }
+  async function redeemGiftcode(){
     const code=$('#giftcode-input').value.trim().toUpperCase(),status=$('#giftcode-status');
     if(!code){status.textContent='Enter a giftcode to redeem.';return}
     syncStateFromStorage();
-    if(code!=='GITHUB'){status.textContent='Giftcode not recognized.';return}
-    if(state.redeemedGiftcodes.includes(code)){status.textContent='GITHUB has already been redeemed on this save.';return}
+    if(code!=='GITHUB'&&code!=='SHAULAFULL'){status.textContent='Giftcode not recognized.';return}
+    if(state.redeemedGiftcodes.includes(code)){status.textContent=`${code} has already been redeemed on this save.`;return}
+    if(code==='SHAULAFULL'){
+      try{
+        if(cloudUser){
+          const result=await redeemShaulaFullCloud();
+          applyCloudSave(result.payload,cloudUser.uid);
+          if(!result.already)syncPvpLeaderboard().catch(error=>console.error('Could not refresh showcase after SHAULAFULL:',error));
+          status.textContent=result.already?'SHAULAFULL has already been redeemed on this Cloud save.':'SHAULAFULL redeemed: all characters at A6 / Lv.100, plus Shaula Signature weapons at R5.';
+          if(!result.already)showToast('SHAULAFULL redeemed: full roster, A6 / Lv.100, and Shaula Signature weapons at R5.')
+        }else{
+          const payload=grantShaulaFull(cloudPayload());
+          localStorage.setItem(SAVE_KEY,JSON.stringify(payload));state=loadState();save();renderAll();
+          status.textContent='SHAULAFULL redeemed: all characters at A6 / Lv.100, plus Shaula Signature weapons at R5.';
+          showToast('SHAULAFULL redeemed: full roster, A6 / Lv.100, and Shaula Signature weapons at R5.')
+        }
+      }catch(error){
+        status.textContent=`SHAULAFULL REDEMPTION FAILED · ${cloudErrorMessage(error)}`;
+        console.error('SHAULAFULL redemption failed:',error)
+      }
+      return
+    }
     state.redeemedGiftcodes.push(code);state.gems+=3000;state.dust+=1000;save();renderResources();
     status.textContent='GITHUB redeemed: +3,000 Gems and +1,000 Starlight Dust.';
     showToast('Migration reward claimed: +3,000 Gems and +1,000 Starlight Dust.')
