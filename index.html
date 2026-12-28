@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
@@ -332,6 +332,7 @@
         <div class="pvp-setup-copy"><span class="eyebrow">PRE-BATTLE · SELECT FIVE</span><p>Pick five owned Waifus. Your first two are Frontline; the remaining three are Backline. Both sides ban one unit before combat.</p></div>
         <div id="pvp-roster-grid" class="pvp-roster-grid"></div>
         <div class="pvp-lobby-actions">
+          <button id="pvp-leaderboard-open" class="pvp-action pvp-leaderboard-open" type="button">🏆 BẢNG XẾP HẠNG</button>
           <button id="pvp-create-room" class="pvp-action pvp-primary" type="button">CREATE ROOM</button>
           <div class="pvp-join-controls"><input id="pvp-room-input" type="text" maxlength="11" autocomplete="off" spellcheck="false" aria-label="Room code" placeholder="ASTRA-ABCDE"><button id="pvp-join-room" class="pvp-action" type="button">JOIN BATTLE</button></div>
           <button id="pvp-practice" class="pvp-action pvp-bot" type="button">PRACTICE VS BOT</button>
@@ -372,6 +373,25 @@
       </section>
     </div>
   </div>
+  <div id="pvp-leaderboard-modal" class="modal leaderboard-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pvp-leaderboard-title">
+    <section class="leaderboard-panel">
+      <header class="leaderboard-header">
+        <div><span class="eyebrow">SEASON 1 · TACTICAL ARENA</span><h2 id="pvp-leaderboard-title">🏆 PVP LEADERBOARD <small>TOP 20</small></h2></div>
+        <div class="leaderboard-header-actions"><button id="pvp-leaderboard-refresh" class="pvp-action" type="button">REFRESH</button><button class="close-button" data-close="pvp-leaderboard-modal" type="button" aria-label="Close leaderboard">×</button></div>
+      </header>
+      <section class="leaderboard-self" aria-label="Your current rank">
+        <div><span>PLAYER</span><b id="pvp-leaderboard-self-name">OFFLINE</b></div>
+        <div><span>RANK</span><b id="pvp-leaderboard-self-rank" class="leaderboard-rank rank-bronze">Đồng</b></div>
+        <div><span>RATING POINTS</span><b id="pvp-leaderboard-self-rating">1,000 RP</b></div>
+        <div><span>WINS / MATCHES</span><b id="pvp-leaderboard-self-record">0 / 0</b></div>
+      </section>
+      <div class="leaderboard-scroll">
+        <div class="leaderboard-row leaderboard-columns" aria-hidden="true"><span>#</span><span>PLAYER</span><span>WINS / MATCHES</span><span>RANK</span><span>RP</span></div>
+        <ol id="pvp-leaderboard-list" class="leaderboard-list"></ol>
+      </div>
+      <p id="pvp-leaderboard-status" class="leaderboard-status" role="status">Sign in to load the leaderboard.</p>
+    </section>
+  </div>
   <div id="toast" class="toast" role="status"></div>
   <script src="data.js?v=8"></script>
   <script src="artGenerator.js?v=2"></script>
@@ -384,12 +404,12 @@
         import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')
       ]);
       const app=appSdk.initializeApp(window.GACHA_DATA.firebaseConfig);
-      window.ASTRA_FIREBASE_SDK={app,auth:authSdk.getAuth(app),db:firestoreSdk.getFirestore(app),onAuthStateChanged:authSdk.onAuthStateChanged,createUserWithEmailAndPassword:authSdk.createUserWithEmailAndPassword,signInWithEmailAndPassword:authSdk.signInWithEmailAndPassword,signOut:authSdk.signOut,deleteUser:authSdk.deleteUser,getIdTokenResult:authSdk.getIdTokenResult,doc:firestoreSdk.doc,collection:firestoreSdk.collection,getDoc:firestoreSdk.getDoc,getDocs:firestoreSdk.getDocs,setDoc:firestoreSdk.setDoc,updateDoc:firestoreSdk.updateDoc,onSnapshot:firestoreSdk.onSnapshot,runTransaction:firestoreSdk.runTransaction,serverTimestamp:firestoreSdk.serverTimestamp};
+      window.ASTRA_FIREBASE_SDK={app,auth:authSdk.getAuth(app),db:firestoreSdk.getFirestore(app),onAuthStateChanged:authSdk.onAuthStateChanged,createUserWithEmailAndPassword:authSdk.createUserWithEmailAndPassword,signInWithEmailAndPassword:authSdk.signInWithEmailAndPassword,signOut:authSdk.signOut,deleteUser:authSdk.deleteUser,getIdTokenResult:authSdk.getIdTokenResult,doc:firestoreSdk.doc,collection:firestoreSdk.collection,getDoc:firestoreSdk.getDoc,getDocs:firestoreSdk.getDocs,setDoc:firestoreSdk.setDoc,updateDoc:firestoreSdk.updateDoc,onSnapshot:firestoreSdk.onSnapshot,runTransaction:firestoreSdk.runTransaction,serverTimestamp:firestoreSdk.serverTimestamp,query:firestoreSdk.query,orderBy:firestoreSdk.orderBy,limit:firestoreSdk.limit};
     } catch (error) {
       window.ASTRA_FIREBASE_ERROR=error;
     }
     window.dispatchEvent(new Event('astra-firebase-ready'));
   </script>
-  <script src="game.js?v=19"></script>
+  <script src="game.js?v=20"></script>
 </body>
 </html>

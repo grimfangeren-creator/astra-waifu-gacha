@@ -19,7 +19,7 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly([
           'username', 'gems', 'dust', 'pitySecret', 'pityError', 'inventory',
           'weapons', 'pvpRating', 'usedCodes', 'savedState', 'saveIntegrity',
-          'isBanned', 'banReason', 'updatedAt'
+          'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'isBanned', 'banReason', 'updatedAt'
         ])
         && request.resource.data.username is string
         && request.resource.data.gems is int
@@ -36,6 +36,15 @@ service cloud.firestore {
         && request.resource.data.pityError <= 300
         && request.resource.data.inventory is map
         && request.resource.data.weapons is map
+        && request.resource.data.pvpRating is int
+        && request.resource.data.pvpRating >= 0
+        && request.resource.data.pvpRating <= 100000
+        && request.resource.data.pvpWins is int
+        && request.resource.data.pvpWins >= 0
+        && request.resource.data.pvpMatches is int
+        && request.resource.data.pvpMatches >= request.resource.data.pvpWins
+        && request.resource.data.pvpRecentMatchIds is list
+        && request.resource.data.pvpRecentMatchIds.size() <= 100
         && request.resource.data.usedCodes is list
         && request.resource.data.savedState is map
         && request.resource.data.savedState.integrityVersion == 7
@@ -59,12 +68,42 @@ service cloud.firestore {
           && validPlayerFields()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'gems', 'dust', 'pitySecret', 'pityError', 'inventory', 'weapons',
-            'pvpRating', 'usedCodes', 'savedState', 'saveIntegrity', 'updatedAt'
+            'pvpRating', 'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'usedCodes',
+            'savedState', 'saveIntegrity', 'updatedAt'
           ])
           && request.resource.data.username == resource.data.username
           && request.resource.data.isBanned == resource.data.isBanned
           && request.resource.data.banReason == resource.data.banReason);
       allow delete: if cloudAdmin();
+    }
+
+    match /pvpLeaderboard/{uid} {
+      function profileAfterWrite() {
+        return getAfter(/databases/$(database)/documents/users/$(uid)).data;
+      }
+
+      function validLeaderboardEntry() {
+        return signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly([
+            'username', 'pvpRating', 'pvpWins', 'pvpMatches', 'updatedAt'
+          ])
+          && validOwnUsername(request.resource.data.username)
+          && request.resource.data.pvpRating is int
+          && request.resource.data.pvpRating >= 0
+          && request.resource.data.pvpRating <= 100000
+          && request.resource.data.pvpWins is int
+          && request.resource.data.pvpWins >= 0
+          && request.resource.data.pvpMatches is int
+          && request.resource.data.pvpMatches >= request.resource.data.pvpWins
+          && profileAfterWrite().pvpRating == request.resource.data.pvpRating
+          && profileAfterWrite().pvpWins == request.resource.data.pvpWins
+          && profileAfterWrite().pvpMatches == request.resource.data.pvpMatches;
+      }
+
+      allow get, list: if signedIn();
+      allow create, update: if validLeaderboardEntry();
+      allow delete: if false;
     }
 
     match /usernames/{username} {

@@ -11,7 +11,7 @@
   let integrityViolation=false;
   let adminAuthenticated=false,logoTapTimes=[];
   let securityLocked=false,securityConsoleProbeActive=false,securityLockStartedAt=0,securityLockdownTimer=0,securityBaseWidthDelta=0,securityBaseHeightDelta=0;
-  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
+  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
   try{localSaveExistedAtBoot=!!localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not inspect local save availability:',error)}
   const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
   const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
@@ -186,7 +186,7 @@
       saveIntegrity:payload.integrity,
       updatedAt:cloudSdk.serverTimestamp()
     };
-    if(includeModeration){profile.isBanned=false;profile.banReason=''}
+    if(includeModeration){profile.isBanned=false;profile.banReason='';profile.pvpWins=cloudPvpWins;profile.pvpMatches=cloudPvpMatches;profile.pvpRecentMatchIds=[]}
     return profile
   }
   async function reserveCloudUsername(user,username){
@@ -248,7 +248,11 @@
       if(snapshot.exists()){
         const previous=snapshot.data();
         if(previous.isBanned===true){setAccountSuspended(previous.banReason||'Account suspended.');throw new Error(previous.banReason||'Account suspended.')}
-        await cloudSdk.updateDoc(reference,cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase()))
+        const fields=cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase());
+        fields.pvpWins=Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
+        fields.pvpMatches=Number.isSafeInteger(previous.pvpMatches)?Math.max(fields.pvpWins,previous.pvpMatches):fields.pvpWins;
+        fields.pvpRecentMatchIds=Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+        await cloudSdk.updateDoc(reference,fields)
       }else{
         await cloudSdk.setDoc(reference,cloudProfileFields(payload,cloudUsername.toLowerCase(),true))
       }
@@ -290,6 +294,8 @@
       let shouldInitializeCloudSave=false;
       if(snapshot.exists()){
         const profile=snapshot.data();
+        cloudPvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
+        cloudPvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(cloudPvpWins,profile.pvpMatches):cloudPvpWins;
         if(profile.isBanned===true){cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
         if(profile.savedState){
           if(!hasValidIntegrity(profile.savedState)){accountStatus('CLOUD SAVE FAILED INTEGRITY CHECK. CONTACT SUPPORT.',true);console.error('Cloud save failed client integrity validation.');await cloudSdk.signOut(cloudSdk.auth);return}
@@ -304,6 +310,7 @@
           shouldInitializeCloudSave=true
         }
       }else{
+        cloudPvpWins=0;cloudPvpMatches=0;
         if(localSaveCanMigrate(user.uid)){cloudUser=user;showLocalMigrationPrompt(cloudUsername);return}
         if(ownerUid&&ownerUid!==user.uid)state=freshState();
         cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
@@ -322,7 +329,8 @@
           if(saved.integrity!==cloudPayload().integrity){window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid)}
         }
       },error=>{accountStatus(`CLOUD LISTENER FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud profile listener failed:',error)});
-      accountStatus('CLOUD ACCOUNT CONNECTED')
+      accountStatus('CLOUD ACCOUNT CONNECTED');
+      syncPvpLeaderboard().catch(error=>{console.error('Could not initialize PvP leaderboard profile:',error)})
     }finally{cloudConnectingUid=''}
   }
   async function accountSubmit(event){
@@ -354,7 +362,7 @@
       if(authInitialized&&nextUid===lastAuthUid)return;
       authInitialized=true;lastAuthUid=nextUid;
       if(user)cloudConnectUser(user).catch(error=>{accountStatus(`CLOUD LOGIN FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud account initialization failed:',error)});
-      else{cloudUser=null;cloudUsername='';cloudAdminClaim=false;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
+      else{cloudUser=null;cloudUsername='';cloudAdminClaim=false;cloudPvpWins=0;cloudPvpMatches=0;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
     },error=>{accountStatus(`AUTH STATE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase auth listener failed:',error)})
   }
   async function accountLogout(){
@@ -562,9 +570,12 @@
     };
     wiped.integrityVersion=7;wiped.integrity=checksumFor(wiped);return wiped
   }
-  function cloudManagerProfile(save,previous){
+  function cloudManagerProfile(save,previous,resetPvp=false){
     const profile=cloudProfileFields(save,previous.username||'unknown');
     profile.isBanned=previous.isBanned===true;profile.banReason=previous.banReason||'';
+    profile.pvpWins=resetPvp?0:Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
+    profile.pvpMatches=resetPvp?0:Number.isSafeInteger(previous.pvpMatches)?Math.max(profile.pvpWins,previous.pvpMatches):profile.pvpWins;
+    profile.pvpRecentMatchIds=resetPvp?[]:Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
     return profile
   }
   async function refreshCloudPlayers(){
@@ -625,7 +636,7 @@
           }else throw new Error('Unknown player management action.');
           save.integrityVersion=7;save.integrity=checksumFor(save)
         }
-        await cloudSdk.updateDoc(reference,cloudManagerProfile(save,previous))
+        await cloudSdk.updateDoc(reference,cloudManagerProfile(save,previous,action==='wipe'))
       }
       status.textContent='PLAYER UPDATE COMMITTED.';
       await refreshCloudPlayers()
@@ -649,6 +660,60 @@
   function pvpSetStatus(message){$('#pvp-status').textContent=message}
   function pvpCharacter(id){return characters.find(character=>character.id===id)||null}
   function pvpWeapon(id){return weaponById(id)}
+  function getPvpRank(rating){
+    if(rating<1100)return {name:'Đồng',className:'rank-bronze'};
+    if(rating<1300)return {name:'Bạc',className:'rank-silver'};
+    if(rating<1600)return {name:'Vàng',className:'rank-gold'};
+    if(rating<2000)return {name:'Kim Cương',className:'rank-diamond'};
+    return {name:'Chiến Thần',className:'rank-champion'}
+  }
+  function renderPvpLeaderboardSelf(){
+    const rating=Number.isFinite(state.pvpRating)?state.pvpRating:1000,rank=getPvpRank(rating);
+    $('#pvp-leaderboard-self-name').textContent=cloudUsername||$('#account-username').textContent||'OFFLINE';
+    const badge=$('#pvp-leaderboard-self-rank');badge.textContent=rank.name;badge.className=`leaderboard-rank ${rank.className}`;
+    $('#pvp-leaderboard-self-rating').textContent=`${rating.toLocaleString()} RP`;
+    $('#pvp-leaderboard-self-record').textContent=`${cloudPvpWins.toLocaleString()} / ${cloudPvpMatches.toLocaleString()}`
+  }
+  async function syncPvpLeaderboard(matchId='',won=false){
+    if(!cloudSdk||!cloudUser)return;
+    const userRef=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),leaderRef=cloudSdk.doc(cloudSdk.db,'pvpLeaderboard',cloudUser.uid);
+    const result=await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+      const profileSnapshot=await transaction.get(userRef);
+      if(!profileSnapshot.exists())throw new Error('Your cloud profile is not ready for leaderboard sync.');
+      const profile=profileSnapshot.data(),previousWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0,previousMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(previousWins,profile.pvpMatches):previousWins;
+      const recent=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+      if(matchId&&recent.includes(matchId))return {wins:previousWins,matches:previousMatches};
+      const wins=previousWins+(matchId&&won?1:0),matches=previousMatches+(matchId?1:0),rating=Math.max(0,Math.min(100000,Math.floor(state.pvpRating))),matchIds=matchId?[...recent,matchId].slice(-100):recent;
+      transaction.update(userRef,{pvpRating:rating,pvpWins:wins,pvpMatches:matches,pvpRecentMatchIds:matchIds,updatedAt:cloudSdk.serverTimestamp()});
+      transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:rating,pvpWins:wins,pvpMatches:matches,updatedAt:cloudSdk.serverTimestamp()},{merge:true});
+      return {wins,matches}
+    });
+    cloudPvpWins=result.wins;cloudPvpMatches=result.matches;
+    if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf()
+  }
+  function leaderboardText(element,content,className=''){
+    const node=document.createElement(element);node.textContent=content;if(className)node.className=className;return node
+  }
+  async function refreshPvpLeaderboard(){
+    const status=$('#pvp-leaderboard-status'),button=$('#pvp-leaderboard-refresh'),list=$('#pvp-leaderboard-list');
+    renderPvpLeaderboardSelf();list.replaceChildren();
+    if(!cloudSdk||!cloudUser){status.textContent='Đăng nhập để xem bảng xếp hạng PvP.';return}
+    button.disabled=true;status.classList.remove('error');status.textContent='ĐANG TẢI TOP 20…';
+    try{
+      const rankingQuery=cloudSdk.query(cloudSdk.collection(cloudSdk.db,'pvpLeaderboard'),cloudSdk.orderBy('pvpRating','desc'),cloudSdk.limit(20)),snapshot=await cloudSdk.getDocs(rankingQuery);
+      if(snapshot.empty){list.append(leaderboardText('li','Chưa có dữ liệu xếp hạng. Hãy hoàn thành trận PvP đầu tiên.','leaderboard-empty'))}
+      snapshot.docs.forEach((entry,index)=>{
+        const player=entry.data(),rating=Number.isFinite(player.pvpRating)?Math.max(0,Math.floor(player.pvpRating)):1000,rank=getPvpRank(rating),wins=Number.isSafeInteger(player.pvpWins)?Math.max(0,player.pvpWins):0,matches=Number.isSafeInteger(player.pvpMatches)?Math.max(wins,player.pvpMatches):wins;
+        const row=document.createElement('li');row.className=`leaderboard-row${cloudUser.uid===entry.id?' current-player':''}`;
+        const medal=index===0?'🥇':index===1?'🥈':index===2?'🥉':`#${index+1}`;
+        row.append(leaderboardText('span',medal,`leaderboard-place${index<3?` medal-${['gold','silver','bronze'][index]}`:''}`),leaderboardText('b',player.username||'PLAYER','leaderboard-name'),leaderboardText('span',`${wins.toLocaleString()} / ${matches.toLocaleString()}`,'leaderboard-record'));
+        const rankBadge=leaderboardText('span',rank.name,`leaderboard-rank ${rank.className}`);row.append(rankBadge,leaderboardText('b',`${rating.toLocaleString()} RP`,'leaderboard-rating'));list.append(row)
+      });
+      status.textContent=`${snapshot.size} / 20 người chơi · Xếp hạng theo RP giảm dần.`
+    }catch(error){status.classList.add('error');status.textContent=`KHÔNG TẢI ĐƯỢC BXH · ${cloudErrorMessage(error)}`;console.error('PvP leaderboard query failed:',error)}
+    finally{button.disabled=false}
+  }
+  function openPvpLeaderboard(){renderPvpLeaderboardSelf();openModal('pvp-leaderboard-modal');refreshPvpLeaderboard()}
   function pvpDayWins(){return state.pvpRewardDate===utcDay()?state.pvpRewardedWins:0}
   function renderPvpRating(){const wins=pvpDayWins();$('#pvp-rating').textContent=state.pvpRating.toLocaleString();$('#pvp-reward-cap').textContent=`${Math.max(0,PVP_DAILY_WIN_CAP-wins)}/5 REWARDED WINS LEFT`}
   function pvpTeamDescriptors(ids){
@@ -990,20 +1055,27 @@
     const match=pvpArena.match;if(!match||match.phase==='finished')return;
     match.phase='finished';match.winner=winner;match.resultReason=reason;window.clearInterval(pvpArena.timer);window.clearTimeout(pvpArena.botTimer);pvpArena.timer=0;pvpArena.botTimer=0;pvpLog(`${match.teams[winner].name} wins — ${reason}.`);pvpPresentResult();pvpBroadcastMatch()
   }
-  function pvpClaimReward(){
-    const match=pvpArena.match;if(!match||match.practice||match.winner!==pvpArena.localSide||pvpArena.resultHandledId===match.id)return;
-    pvpArena.resultHandledId=match.id;syncStateFromStorage();
+  function pvpClaimReward(match){
+    if(!match||match.practice||match.winner!==pvpArena.localSide)return false;
     if(state.pvpRewardDate!==utcDay()){state.pvpRewardDate=utcDay();state.pvpRewardedWins=0;state.pvpRewardedMatchIds=[]}
-    if(state.pvpRewardedMatchIds.includes(match.id))return;
-    if(state.pvpRewardedWins>=PVP_DAILY_WIN_CAP){$('#pvp-match-result').textContent='VICTORY · DAILY REWARD CAP REACHED';renderPvpRating();return}
-    state.pvpRewardedMatchIds.push(match.id);state.pvpRewardedMatchIds=state.pvpRewardedMatchIds.slice(-50);state.pvpRewardedWins++;state.pvpRating+=25;state.gems+=150;state.dust+=200;save();renderResources();renderPvpRating();showToast('PvP victory! +25 Rating · +150 Gems · +200 Starlight Dust.')
+    if(state.pvpRewardedMatchIds.includes(match.id)||state.pvpRewardedWins>=PVP_DAILY_WIN_CAP)return false;
+    state.pvpRewardedMatchIds.push(match.id);state.pvpRewardedMatchIds=state.pvpRewardedMatchIds.slice(-50);state.pvpRewardedWins++;state.pvpRating+=25;state.gems+=150;state.dust+=200;save();renderResources();renderPvpRating();showToast('PvP victory! +25 Rating · +150 Gems · +200 Starlight Dust.');return true
+  }
+  function pvpRecordCompetitiveResult(match,localWon){
+    if(match.practice||pvpArena.resultHandledId===match.id)return;
+    pvpArena.resultHandledId=match.id;syncStateFromStorage();
+    if(localWon)pvpClaimReward(match);
+    if(cloudUser)syncPvpLeaderboard(match.id,localWon).catch(error=>{console.error('Could not sync PvP result to the leaderboard:',error);showToast('PvP result saved locally, but leaderboard sync failed.')})
   }
   function pvpPresentResult(){
     const match=pvpArena.match;if(!match||match.phase!=='finished')return;
     const localWon=match.winner===pvpArena.localSide,result=$('#pvp-match-result');result.classList.remove('hidden','pvp-win','pvp-loss');result.classList.add(localWon?'pvp-win':'pvp-loss');
     if(match.practice)result.textContent=`PRACTICE ${localWon?'VICTORY':'DEFEAT'} · NO RATING OR REWARDS`;
-    else if(localWon){pvpClaimReward();const rewarded=state.pvpRewardDate===utcDay()&&state.pvpRewardedMatchIds.includes(match.id);result.textContent=rewarded?'VICTORY · +25 RATING · +150 GEMS · +200 DUST':pvpDayWins()>=PVP_DAILY_WIN_CAP?'VICTORY · DAILY REWARD CAP REACHED':'VICTORY · REWARD RECORDED'}
-    else result.textContent='DEFEAT · MATCH COMPLETE';
+    else{
+      pvpRecordCompetitiveResult(match,localWon);
+      if(localWon){const rewarded=state.pvpRewardDate===utcDay()&&state.pvpRewardedMatchIds.includes(match.id);result.textContent=rewarded?'VICTORY · +25 RATING · +150 GEMS · +200 DUST':pvpDayWins()>=PVP_DAILY_WIN_CAP?'VICTORY · DAILY REWARD CAP REACHED':'VICTORY · REWARD RECORDED'}
+      else result.textContent='DEFEAT · MATCH COMPLETE'
+    }
     renderPvpRating()
   }
   function pvpDisplayEmote(side,index){
@@ -1104,6 +1176,7 @@
   $('#giftcode-redeem').addEventListener('click',redeemGiftcode);
   $('#giftcode-input').addEventListener('keydown',event=>{if(event.key==='Enter')redeemGiftcode()});
   $('#pvp-open').addEventListener('click',pvpOpenArena);$('#pvp-close').addEventListener('click',pvpCloseArena);
+  $('#pvp-leaderboard-open').addEventListener('click',openPvpLeaderboard);$('#pvp-leaderboard-refresh').addEventListener('click',refreshPvpLeaderboard);
   $('#pvp-roster-grid').addEventListener('click',event=>{const card=event.target.closest('button[data-character]');if(card)pvpToggleRosterCharacter(card.dataset.character)});
   $('#pvp-create-room').addEventListener('click',pvpCreateRoom);$('#pvp-join-room').addEventListener('click',pvpJoinRoom);$('#pvp-practice').addEventListener('click',pvpStartPractice);
   $('#pvp-room-input').addEventListener('keydown',event=>{if(event.key==='Enter')pvpJoinRoom()});
@@ -1127,7 +1200,7 @@
   $('#reveal-all').addEventListener('click',revealAll);$('#skip-cutscene').addEventListener('click',skipSequence);
   $('#continue').addEventListener('click',finishReveal);$('#secret-close').addEventListener('click',closeSecret);
   $('#secret-overlay').addEventListener('click',e=>{if(!e.target.closest('#secret-close'))closeSecret()});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal').forEach(m=>{if(m.id!=='account-modal')m.classList.add('hidden')});if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))closeModal('pvp-leaderboard-modal');else if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();else document.querySelectorAll('.modal').forEach(m=>{if(m.id!=='account-modal')m.classList.add('hidden')});clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
   window.addEventListener('storage',event=>{if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector()});
   initializePortraitMotion();initializeDevToolsProtection();resize();window.addEventListener('resize',resize,{passive:true});renderBanner();renderBannerRateDetails();renderResources();save();if(integrityViolation){integrityViolation=false;showIntegrityWarning()}requestAnimationFrame(frame);
   window.addEventListener('astra-firebase-ready',initializeFirebaseAccount,{once:true});
