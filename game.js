@@ -11,7 +11,7 @@
   let integrityViolation=false;
   let adminAuthenticated=false,logoTapTimes=[];
   let securityLocked=false,securityConsoleProbeActive=false,securityLockStartedAt=0,securityLockdownTimer=0,securityBaseWidthDelta=0,securityBaseHeightDelta=0;
-  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],leaderboardProfiles=new Map(),accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
+  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudHydratedUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],leaderboardProfiles=new Map(),accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
   try{localSaveExistedAtBoot=!!localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not inspect local save availability:',error)}
   const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
   const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
@@ -232,6 +232,74 @@
     $('#account-ban-reason').textContent=accountSuspended?`ACCOUNT SUSPENDED // ${reason}`:'';
   }
   function cloudPayload(){return {...state,integrityVersion:8,integrity:checksumFor(state)}}
+  function isRecord(value){return !!value&&typeof value==='object'&&!Array.isArray(value)}
+  function mergeCloudCounts(...sources){
+    const merged={};
+    for(const source of sources)if(isRecord(source))for(const [id,count] of Object.entries(source))if(Number.isFinite(count)&&count>0)merged[id]=Math.max(merged[id]||0,Math.floor(count));
+    return merged
+  }
+  function recoverCloudSave(profile){
+    const saved=isRecord(profile.savedState)?profile.savedState:{},cloudWeapons=isRecord(profile.weapons)?profile.weapons:{};
+    const gems=Number.isFinite(profile.gems)?Math.max(0,profile.gems):Number.isFinite(saved.gems)?Math.max(0,saved.gems):null;
+    const dust=Number.isFinite(profile.dust)?Math.max(0,profile.dust):Number.isFinite(saved.dust)?Math.max(0,saved.dust):null;
+    if(gems===null||dust===null)return null;
+    const savedCollection=isRecord(saved.collection)?saved.collection:{},cloudCollection=isRecord(profile.inventory)?profile.inventory:{};
+    const collection={...mergeCloudCounts(savedCollection,cloudCollection)};
+    const unlockedWeapons=[...new Set([
+      ...(Array.isArray(saved.unlockedWeapons)?saved.unlockedWeapons:[]),
+      ...(Array.isArray(cloudWeapons.unlockedWeapons)?cloudWeapons.unlockedWeapons:[])
+    ].filter(id=>typeof id==='string'&&weapons.some(weapon=>weapon.id===id)))];
+    const recovered={
+      ...freshState(),
+      ...saved,
+      gems,dust,
+      pity:Number.isFinite(profile.pitySecret)?profile.pitySecret:Number.isFinite(saved.pity)?saved.pity:0,
+      errorPity:Number.isFinite(profile.pityError)?profile.pityError:Number.isFinite(saved.errorPity)?saved.errorPity:0,
+      collection,
+      progression:isRecord(saved.progression)?saved.progression:{},
+      unlockedWeapons,
+      weaponDuplicates:mergeCloudCounts(saved.weaponDuplicates,cloudWeapons.weaponDuplicates),
+      weaponRefinements:mergeCloudCounts(saved.weaponRefinements,cloudWeapons.weaponRefinements),
+      equippedWeapons:{
+        ...(isRecord(saved.equippedWeapons)?saved.equippedWeapons:{}),
+        ...(isRecord(cloudWeapons.equippedWeapons)?cloudWeapons.equippedWeapons:{})
+      },
+      pvpRating:Math.max(Number.isFinite(profile.pvpRating)?profile.pvpRating:0,Number.isFinite(saved.pvpRating)?saved.pvpRating:0),
+      redeemedGiftcodes:[...new Set([
+        ...(Array.isArray(saved.redeemedGiftcodes)?saved.redeemedGiftcodes:[]),
+        ...(Array.isArray(profile.usedCodes)?profile.usedCodes:[])
+      ].filter(code=>typeof code==='string').map(code=>code.toUpperCase()))]
+    };
+    recovered.integrityVersion=8;recovered.integrity=checksumFor(recovered);
+    return recovered
+  }
+  function isInitialSave(payload){
+    return payload.gems===defaults.gems&&payload.dust===defaults.dust&&payload.pity===0&&payload.errorPity===0
+      &&!Object.keys(payload.collection||{}).length&&!Object.keys(payload.progression||{}).length
+      &&!(payload.unlockedWeapons||[]).length
+  }
+  function cloudProfileHasProgress(profile){
+    const saved=isRecord(profile.savedState)?profile.savedState:{},cloudWeapons=isRecord(profile.weapons)?profile.weapons:{};
+    const hasCounts=value=>isRecord(value)&&Object.values(value).some(count=>Number.isFinite(count)&&count>0);
+    return [profile.gems,saved.gems].some(value=>Number.isFinite(value)&&value!==defaults.gems)
+      ||[profile.dust,saved.dust].some(value=>Number.isFinite(value)&&value!==defaults.dust)
+      ||[profile.pvpRating,saved.pvpRating].some(value=>Number.isFinite(value)&&value!==defaults.pvpRating)
+      ||Number(profile.pitySecret)>0||Number(profile.pityError)>0||Number(saved.pity)>0||Number(saved.errorPity)>0
+      ||hasCounts(profile.inventory)||hasCounts(saved.collection)||hasCounts(saved.progression)
+      ||!!((cloudWeapons.unlockedWeapons||[]).length)||!!((saved.unlockedWeapons||[]).length)
+      ||hasCounts(cloudWeapons.weaponDuplicates)||hasCounts(cloudWeapons.weaponRefinements)||hasCounts(saved.weaponDuplicates)||hasCounts(saved.weaponRefinements)
+      ||!!((cloudWeapons.equippedWeapons&&Object.keys(cloudWeapons.equippedWeapons).length)||(saved.equippedWeapons&&Object.keys(saved.equippedWeapons).length))
+      ||Number(profile.pvpWins)>0||Number(profile.pvpMatches)>0
+      ||!!((profile.usedCodes||[]).length)||!!((saved.redeemedGiftcodes||[]).length)||!!((saved.rankRewardsClaimed||[]).length)
+      ||!!saved.dailyClaimDate||Number(saved.farmGemClaims)>0||!!saved.farmGemClaimDate
+      ||Number(saved.pvpRewardedMatches)>0||Number(saved.pvpRewardedWins)>0||!!saved.pvpRewardDate
+      ||(Array.isArray(saved.expeditionSlots)&&saved.expeditionSlots.some(Boolean))||Number(saved.expeditionLastClaimAt)>0
+      ||(Number.isFinite(saved.stamina)&&saved.stamina<MAX_STAMINA)||Number(saved.staminaRefillCount)>0
+      ||!!(Array.isArray(saved.clearedRaidStages)&&saved.clearedRaidStages.length)
+      ||Number(saved.raidLockUntil)>0||Number(saved.worldBossCooldownUntil)>0||Number(saved.worldBossBattleUntil)>0
+      ||saved.creatorBadge===true||!!saved.forceNextRarity
+      ||!!(Array.isArray(profile.showcaseTeam)&&profile.showcaseTeam.length)
+  }
   function localSaveCanMigrate(uid){
     if(!localSaveExistedAtBoot)return false;
     try{return hasValidIntegrity(JSON.parse(localStorage.getItem(SAVE_KEY)||'null'))&&(!localStorage.getItem(CLOUD_OWNER_KEY)||localStorage.getItem(CLOUD_OWNER_KEY)===uid)}
@@ -247,18 +315,40 @@
     accountStatus(`SIGNED IN AS ${username.toUpperCase()} · IMPORT YOUR VERIFIED LOCAL SAVE TO CONTINUE.`);
   }
   function scheduleCloudSave(){
-    if(!cloudUser||cloudSyncing||accountSuspended)return;
+    if(!cloudUser||cloudHydratedUid!==cloudUser.uid||cloudSyncing||accountSuspended)return;
     cloudSavePending=true;window.clearTimeout(cloudSaveTimer);
     cloudSaveTimer=window.setTimeout(()=>cloudSaveNow().catch(error=>{accountStatus(`CLOUD SAVE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud profile save failed:',error)}),1500)
   }
   async function cloudSaveNow(payload=cloudPayload()){
     if(!cloudUser||!cloudSdk||accountSuspended)return;
+    if(cloudHydratedUid!==cloudUser.uid)throw new Error('Cloud save blocked until this account has been hydrated from Firestore.');
     window.clearTimeout(cloudSaveTimer);cloudSavePending=false;cloudSyncing=true;
     try{
       const reference=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),snapshot=await cloudSdk.getDoc(reference);
       if(snapshot.exists()){
         const previous=snapshot.data();
         if(previous.isBanned===true){setAccountSuspended(previous.banReason||'Account suspended.');throw new Error(previous.banReason||'Account suspended.')}
+        if(isInitialSave(payload)&&cloudProfileHasProgress(previous)){
+          const authoritative=previous.savedState&&hasValidIntegrity(previous.savedState)?previous.savedState:recoverCloudSave(previous);
+          if(!authoritative)throw new Error('Existing Firestore data cannot be recovered; refusing to overwrite it.');
+          applyCloudSave(authoritative,cloudUser.uid);
+          accountStatus('EXISTING FIRESTORE SAVE RESTORED · DEFAULT OVERWRITE BLOCKED');
+          return
+        }
+        if(previous.savedState&&hasValidIntegrity(previous.savedState)&&previous.savedState.integrity!==cloudLastSaveIntegrity){
+          applyCloudSave(previous.savedState,cloudUser.uid);
+          accountStatus('NEWER FIRESTORE SAVE RESTORED');
+          return
+        }
+        if(previous.savedState&&!hasValidIntegrity(previous.savedState)){
+          const recovered=recoverCloudSave(previous);
+          if(!recovered)throw new Error('Existing Firestore save failed integrity and recovery; refusing to overwrite it.');
+          if(recovered.integrity!==cloudLastSaveIntegrity){
+            applyCloudSave(recovered,cloudUser.uid);
+            accountStatus('EXISTING FIRESTORE DATA RECOVERED · DEFAULT OVERWRITE BLOCKED');
+            return
+          }
+        }
         const fields=cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase());
         fields.pvpWins=Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
         fields.pvpMatches=Number.isSafeInteger(previous.pvpMatches)?Math.max(fields.pvpWins,previous.pvpMatches):fields.pvpWins;
@@ -278,7 +368,7 @@
   function applyCloudSave(payload,uid){
     if(!hasValidIntegrity(payload))throw new Error('Cloud save integrity verification failed.');
     localStorage.setItem(SAVE_KEY,JSON.stringify(payload));localStorage.setItem(CLOUD_OWNER_KEY,uid);
-    state=loadState();renderAll();cloudLastSaveIntegrity=payload.integrity
+    state=loadState();integrityViolation=false;$('#integrity-warning').classList.add('hidden');renderAll();cloudLastSaveIntegrity=payload.integrity
   }
   async function cloudImportLocalSave(){
     if(!cloudUser)return;
@@ -287,7 +377,7 @@
     if(!hasValidIntegrity(localPayload)){accountStatus('LOCAL SAVE FAILED INTEGRITY CHECK. IT WAS NOT UPLOADED.',true);return}
     $('#account-import-local').disabled=true;accountStatus('IMPORTING VERIFIED LOCAL SAVE…');
     try{
-      state=loadState();await cloudSaveNow(cloudPayload());localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);
+      state=loadState();cloudHydratedUid=cloudUser.uid;await cloudSaveNow(cloudPayload());localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);
       resetAccountForm();setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');renderAll();
       await cloudConnectUser(cloudUser)
     }
@@ -301,44 +391,51 @@
       cloudAdminClaim=token.claims.admin===true;
       const email=(user.email||'').toLowerCase();
       cloudUsername=email.endsWith('@astra.game')?email.slice(0,-'@astra.game'.length):user.displayName||'PLAYER';
+      cloudUser=user;cloudHydratedUid='';
       if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}
       const reference=cloudSdk.doc(cloudSdk.db,'users',user.uid),snapshot=await cloudSdk.getDoc(reference),ownerUid=localStorage.getItem(CLOUD_OWNER_KEY);
-      let shouldInitializeCloudSave=false;
       if(snapshot.exists()){
         const profile=snapshot.data();
         cloudPvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
         cloudPvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(cloudPvpWins,profile.pvpMatches):cloudPvpWins;
-        if(profile.isBanned===true){cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
-        if(profile.savedState){
-          if(!hasValidIntegrity(profile.savedState)){accountStatus('CLOUD SAVE FAILED INTEGRITY CHECK. CONTACT SUPPORT.',true);console.error('Cloud save failed client integrity validation.');await cloudSdk.signOut(cloudSdk.auth);return}
-          const current=cloudPayload();
-          if(profile.savedState.integrity!==current.integrity||ownerUid!==user.uid)applyCloudSave(profile.savedState,user.uid);
-          cloudLastSaveIntegrity=profile.savedState.integrity
+        if(profile.isBanned===true){setAccountUi(cloudUsername.toUpperCase());setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
+        let authoritative=null;
+        if(profile.savedState&&hasValidIntegrity(profile.savedState))authoritative=profile.savedState;
+        else authoritative=recoverCloudSave(profile);
+        if(authoritative){
+          applyCloudSave(authoritative,user.uid);cloudHydratedUid=user.uid;
+          if(!profile.savedState||profile.savedState.integrityVersion!==8||profile.savedState.integrity!==authoritative.integrity)await cloudSaveNow(cloudPayload())
+        }else if(cloudProfileHasProgress(profile)){
+          throw new Error('Existing Firestore data is incomplete and cannot be safely recovered. No default save was written.')
         }else if(localSaveCanMigrate(user.uid)){
-          cloudUser=user;showLocalMigrationPrompt(cloudUsername);return
+          showLocalMigrationPrompt(cloudUsername);return
         }else{
           if(ownerUid&&ownerUid!==user.uid)state=freshState();
-          cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
-          shouldInitializeCloudSave=true
+          cloudHydratedUid=user.uid;
+          await cloudSaveNow(cloudPayload())
         }
       }else{
         cloudPvpWins=0;cloudPvpMatches=0;
-        if(localSaveCanMigrate(user.uid)){cloudUser=user;showLocalMigrationPrompt(cloudUsername);return}
+        if(localSaveCanMigrate(user.uid)){showLocalMigrationPrompt(cloudUsername);return}
         if(ownerUid&&ownerUid!==user.uid)state=freshState();
-        cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
-        shouldInitializeCloudSave=true
+        cloudHydratedUid=user.uid;
+        await cloudSaveNow(cloudPayload())
       }
-      if(shouldInitializeCloudSave)await cloudSaveNow();
-      cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');
+      setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');
       cloudSnapshotUnsubscribe=cloudSdk.onSnapshot(reference,change=>{
         if(!change.exists())return;
         const data=change.data();
         if(data.isBanned===true){setAccountSuspended(data.banReason||'Account suspended by an administrator.');return}
         if(accountSuspended)setAccountSuspended('');
+        if(cloudHydratedUid!==user.uid||cloudSyncing)return;
         const saved=data.savedState;
-        if(saved&&saved.integrity!==cloudLastSaveIntegrity&&!cloudSyncing){
-          if(!hasValidIntegrity(saved)){accountStatus('CLOUD SAVE FAILED INTEGRITY CHECK.',true);return}
-          if(saved.integrity!==cloudPayload().integrity){window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid)}
+        if(saved&&hasValidIntegrity(saved)&&saved.integrity!==cloudLastSaveIntegrity){
+          window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid)
+        }else if(!saved||!hasValidIntegrity(saved)){
+          const recovered=recoverCloudSave(data);
+          if(!recovered){accountStatus('CLOUD SAVE FAILED INTEGRITY AND RECOVERY.',true);return}
+          applyCloudSave(recovered,user.uid);
+          cloudSaveNow(cloudPayload()).catch(error=>{accountStatus(`CLOUD SAVE RECOVERY FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud snapshot recovery failed:',error)})
         }
       },error=>{accountStatus(`CLOUD LISTENER FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud profile listener failed:',error)});
       accountStatus('CLOUD ACCOUNT CONNECTED');
@@ -374,7 +471,7 @@
       if(authInitialized&&nextUid===lastAuthUid)return;
       authInitialized=true;lastAuthUid=nextUid;
       if(user)cloudConnectUser(user).catch(error=>{accountStatus(`CLOUD LOGIN FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud account initialization failed:',error)});
-      else{cloudUser=null;cloudUsername='';cloudAdminClaim=false;cloudPvpWins=0;cloudPvpMatches=0;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
+      else{cloudUser=null;cloudHydratedUid='';cloudLastSaveIntegrity='';cloudUsername='';cloudAdminClaim=false;cloudPvpWins=0;cloudPvpMatches=0;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
     },error=>{accountStatus(`AUTH STATE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase auth listener failed:',error)})
   }
   async function accountLogout(){
@@ -699,7 +796,7 @@
     renderPvpRankRewards()
   }
   async function syncPvpLeaderboard(matchId='',won=false){
-    if(!cloudSdk||!cloudUser)return;
+    if(!cloudSdk||!cloudUser||cloudHydratedUid!==cloudUser.uid)return;
     const userRef=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),leaderRef=cloudSdk.doc(cloudSdk.db,'pvpLeaderboard',cloudUser.uid);
     const result=await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
       const profileSnapshot=await transaction.get(userRef);
