@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=21">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
@@ -51,18 +51,28 @@
       <div class="resources">
         <div class="resource"><span class="resource-icon">✧</span><span id="gem-count">1,600</span><small>GEMS</small></div>
         <div class="resource dust-resource"><span class="resource-icon">✦</span><span id="dust-count">200</span><small>STARLIGHT DUST</small></div>
-        <button id="daily-claim" class="daily-claim"><b>DAILY CLAIM</b><span>+1,600 GEMS · +800 DUST</span><small id="daily-timer">READY TO CLAIM</small></button>
-        <div class="resource pity"><span class="resource-icon">◈</span><span id="pity-count">0/120</span><small>SECRET PITY</small></div>
-        <div class="resource error-pity"><span class="resource-icon">⌁</span><span id="error-pity-count">0/300</span><small>ERROR PITY</small></div>
+        <button id="daily-claim" class="daily-claim" type="button"><b>DAILY CLAIM</b><span>+1,600 GEMS · +800 DUST</span><small id="daily-timer">READY TO CLAIM</small></button>
       </div>
-      <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="true" aria-label="Mute sound">SOUND ON</button>
-      <button id="farm-open" class="farm-open">FARM / RAID <span>↗</span></button>
-      <button id="pvp-open" class="pvp-open" type="button">PVP ARENA</button>
-      <button id="transfer-open" class="transfer-open" type="button">TRANSFER SAVE</button>
-      <button id="giftcode-open" class="giftcode-open" type="button">GIFT CODE</button>
-      <div class="account-indicator"><span id="account-username">OFFLINE</span><button id="account-logout" type="button">LOGOUT</button></div>
-      <button id="archive-open" class="archive-button"><span>▤</span> <span>ARCHIVE</span><b id="owned-count">00</b></button>
+      <button id="menu-open" class="menu-open" type="button" aria-haspopup="dialog" aria-controls="menu-modal">⚙️ MENU</button>
     </header>
+    <div id="menu-modal" class="modal menu-modal hidden" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <section class="menu-panel">
+        <div class="modal-heading"><div><span class="eyebrow">ARCHIVE CONFIGURATION</span><h2 id="menu-title">SYSTEM MENU</h2></div><button class="close-button" data-close="menu-modal" type="button" aria-label="Close menu">×</button></div>
+        <div class="menu-account"><span>PLAYER ACCOUNT</span><div class="account-indicator"><span id="account-username">OFFLINE</span><button id="account-logout" type="button">LOGOUT</button></div></div>
+        <div class="menu-actions" aria-label="Game settings and utilities">
+          <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="true" aria-label="Mute sound">SOUND ON</button>
+          <button id="giftcode-open" class="giftcode-open" type="button">GIFT CODE</button>
+          <button id="transfer-open" class="transfer-open" type="button">TRANSFER SAVE</button>
+        </div>
+      </section>
+    </div>
+    <nav class="mode-dock" aria-label="Main game modes">
+      <button id="summon-nav" class="dock-action active" type="button" aria-current="page"><span class="dock-icon">✧</span><span>SUMMON</span></button>
+      <button id="farm-open" class="dock-action farm-open" type="button"><span class="dock-icon">⌬</span><span>FARM / RAID</span></button>
+      <button id="pvp-open" class="dock-action pvp-open" type="button"><span class="dock-icon">⚔</span><span>PVP ARENA</span></button>
+      <button id="leaderboard-dock-open" class="dock-action dock-leaderboard" type="button"><span class="dock-icon">🏆</span><span>BXH</span></button>
+      <button id="archive-open" class="dock-action archive-button" type="button"><span class="dock-icon">▤</span><span>ARCHIVE</span><b id="owned-count">00</b></button>
+    </nav>
 
     <main>
       <section class="hero">
@@ -98,6 +108,10 @@
           </div>
           <div class="banner-foot"><span>✦ RATE UP</span><span id="banner-featured">Featured: <b>Mostima</b> · <b>Lappland</b></span><button id="rates-open">DROP RATES ↗</button></div>
           <div class="frame-corner corner-bl"></div><div class="frame-corner corner-br"></div>
+        </div>
+        <div class="pity-progress" aria-label="Summon pity progress">
+          <div class="pity-track-card secret-pity-card"><div class="pity-track-heading"><span><i>◈</i> SECRET PITY</span><b id="pity-count">0/120</b></div><div class="pity-progress-track"><i id="secret-pity-fill"></i></div></div>
+          <div class="pity-track-card error-pity-card"><div class="pity-track-heading"><span><i>⌁</i> ERROR PITY</span><b id="error-pity-count">0/300</b></div><div class="pity-progress-track"><i id="error-pity-fill"></i></div></div>
         </div>
         <div class="pull-controls">
           <button id="pull-one" class="pull-button"><span class="pull-count">01</span><span>SUMMON <b>× 1</b></span><span class="pull-cost"><span id="cost-one">160</span> <i>✧</i></span><span class="anomaly-cost-badge hidden">ANOMALY COST</span></button>
@@ -410,6 +424,6 @@
     }
     window.dispatchEvent(new Event('astra-firebase-ready'));
   </script>
-  <script src="game.js?v=20"></script>
+  <script src="game.js?v=21"></script>
 </body>
 </html>

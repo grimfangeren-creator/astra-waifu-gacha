@@ -420,7 +420,7 @@
   }
   function syncStateFromStorage(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const latest=loadState();state=latest;if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}return true}catch(error){console.warn('Could not synchronize saved game state:',error);return false}}
   function showIntegrityWarning(){$('#integrity-warning').textContent='SYSTEM INTEGRITY VIOLATION: TAMPERED SAVE RESET';$('#integrity-warning').classList.remove('hidden')}
-  function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
+  function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;$('#secret-pity-fill').style.transform=`scaleX(${Math.min(1,state.pity/pityLimit)})`;$('#error-pity-fill').style.transform=`scaleX(${Math.min(1,state.errorPity/ERROR_PITY_LIMIT)})`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
   function renderAll(){
     renderBanner();renderBannerRateDetails();renderResources();renderPvpRating();
     if(!$('#archive-modal').classList.contains('hidden'))renderArchive();
@@ -1148,6 +1148,9 @@
   $('#account-logout').addEventListener('click',accountLogout);
   $('#account-suspended-logout').addEventListener('click',accountLogout);
   $('#sound-toggle').addEventListener('click',toggleSound);renderSoundToggle();
+  $('#menu-open').addEventListener('click',()=>openModal('menu-modal'));
+  $('#summon-nav').addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
+  $('#leaderboard-dock-open').addEventListener('click',openPvpLeaderboard);
   $('.brand').addEventListener('click',adminToggleLogoTrigger);
   document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.shiftKey&&event.altKey&&event.key.toLowerCase()==='a'&&!event.repeat){event.preventDefault();openAdminLogin()}});
   $('#admin-login-form').addEventListener('submit',authenticateAdmin);
@@ -1168,11 +1171,11 @@
   $('#cloud-toggle-ban').addEventListener('click',cloudToggleBan);
   $('#cloud-reset-pity').addEventListener('click',()=>manageCloudPlayer('reset-pity'));
   $('#cloud-wipe-save').addEventListener('click',cloudWipeSelected);
-  $('#transfer-open').addEventListener('click',()=>{exportSaveTransfer();openModal('transfer-modal')});
+  $('#transfer-open').addEventListener('click',()=>{closeModal('menu-modal');exportSaveTransfer();openModal('transfer-modal')});
   $('#save-export-copy').addEventListener('click',async()=>{const code=$('#save-export-code').value;if(!code){exportSaveTransfer()}try{await navigator.clipboard.writeText($('#save-export-code').value);$('#save-transfer-status').textContent='Transfer code copied to clipboard.'}catch(error){$('#save-transfer-status').textContent='Clipboard access unavailable. Select and copy the exported code manually.';console.warn('Could not copy save transfer code:',error)}});
   $('#save-import-button').addEventListener('click',importSaveTransfer);
   $('#save-import-code').addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key==='Enter')importSaveTransfer()});
-  $('#giftcode-open').addEventListener('click',()=>{openModal('giftcode-modal');$('#giftcode-input').focus()});
+  $('#giftcode-open').addEventListener('click',()=>{closeModal('menu-modal');openModal('giftcode-modal');$('#giftcode-input').focus()});
   $('#giftcode-redeem').addEventListener('click',redeemGiftcode);
   $('#giftcode-input').addEventListener('keydown',event=>{if(event.key==='Enter')redeemGiftcode()});
   $('#pvp-open').addEventListener('click',pvpOpenArena);$('#pvp-close').addEventListener('click',pvpCloseArena);
