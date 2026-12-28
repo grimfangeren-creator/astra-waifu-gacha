@@ -120,6 +120,15 @@
     }
   };
   window.GACHA_DATA = {
+    firebaseConfig:{
+      apiKey:'AIzaSyDssvO5nJIMweaaX88tTvn-NKJ636BgE8o',
+      authDomain:'astra-waifu-gacha.firebaseapp.com',
+      projectId:'astra-waifu-gacha',
+      storageBucket:'astra-waifu-gacha.firebasestorage.app',
+      messagingSenderId:'819197910049',
+      appId:'1:819197910049:web:e3ff5e2dd042360cdbd760',
+      measurementId:'G-5GY9STS8WD'
+    },
     characters:[...characters,...secrets,...errors],
     rates:{R:78.52,SR:18,SSR:3,SECRET:0.4,ERROR:0.08},
     pityLimit:120,

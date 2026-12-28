@@ -6,10 +6,13 @@
   const SAVE_KEY='waifu_gacha_s1_verified',CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
   const PVP_BAN_MS=15000,PVP_TURN_MS=20000,PVP_DAILY_WIN_CAP=5;
   const INTEGRITY_DOMAIN_SEED='astra:s1:archive-integrity:7:9f3b7c2d';
+  const CLOUD_OWNER_KEY=`${SAVE_KEY}:owner`;
   const defaults={gems:1600,dust:200,pity:0,errorPity:0,bannerId:banners[0].id,collection:{},progression:{},dailyClaimDate:'',expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:MAX_STAMINA,staminaUpdatedAt:Date.now(),staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',playerId:'',unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',creatorBadge:false,forceNextRarity:'',pvpRating:1000,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatchIds:[],redeemedGiftcodes:[]};
   let integrityViolation=false;
   let adminAuthenticated=false,logoTapTimes=[];
   let securityLocked=false,securityConsoleProbeActive=false,securityLockStartedAt=0,securityLockdownTimer=0,securityBaseWidthDelta=0,securityBaseHeightDelta=0;
+  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudAuthBusy=false,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
+  try{localSaveExistedAtBoot=!!localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not inspect local save availability:',error)}
   const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
   const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
   let state=loadState(),currentPull=[],busy=false,activeFilter='ALL',toastTimer=0,inspectingId=null,selectedRaidStage=1,raidBattle=null,worldBossBattle=null,raidResultMessage='',lastFarmUiRefresh=0,expeditionClaimed=false;
@@ -160,7 +163,200 @@
       }
     }catch(error){console.warn('Could not parse saved game state:',error);integrityViolation=true;return freshState()}
   }
-  function save(){try{const payload={...state,integrityVersion:7,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload))}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
+  function save(){try{const payload={...state,integrityVersion:7,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload));if(cloudUser&&!cloudSyncing)scheduleCloudSave(payload)}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
+  function accountStatus(message,isError=false){const status=$('#account-status');status.textContent=message;status.classList.toggle('error',isError)}
+  function cloudErrorMessage(error){return error&&typeof error.message==='string'?error.message.replace(/^Firebase:\s*/,'').slice(0,220):'Cloud service request failed.'}
+  function cloudProfileFields(payload,username,includeModeration=false){
+    const profile={
+      username,
+      gems:payload.gems,
+      dust:payload.dust,
+      pitySecret:payload.pity,
+      pityError:payload.errorPity,
+      inventory:payload.collection,
+      weapons:{
+        unlockedWeapons:payload.unlockedWeapons,
+        weaponDuplicates:payload.weaponDuplicates,
+        weaponRefinements:payload.weaponRefinements,
+        equippedWeapons:payload.equippedWeapons
+      },
+      pvpRating:payload.pvpRating,
+      usedCodes:payload.redeemedGiftcodes,
+      savedState:payload,
+      saveIntegrity:payload.integrity,
+      updatedAt:cloudSdk.serverTimestamp()
+    };
+    if(includeModeration){profile.isBanned=false;profile.banReason=''}
+    return profile
+  }
+  async function reserveCloudUsername(user,username){
+    const normalized=username.toLowerCase(),reference=cloudSdk.doc(cloudSdk.db,'usernames',normalized);
+    await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+      const reservation=await transaction.get(reference);
+      if(reservation.exists()&&reservation.data().uid!==user.uid)throw new Error('That username is already reserved.');
+      if(!reservation.exists())transaction.set(reference,{uid:user.uid,username:normalized,createdAt:Date.now()})
+    })
+  }
+  function setAccountUi(username){
+    $('#account-username').textContent=username||'OFFLINE';
+    $('#account-logout').classList.toggle('hidden',!username);
+    document.body.classList.toggle('account-required',!username);
+    if(username)$('#account-modal').classList.add('hidden');
+    else $('#account-modal').classList.remove('hidden')
+  }
+  function resetAccountForm(){
+    $('#account-username-input').classList.remove('hidden');$('#account-password').classList.remove('hidden');
+    document.querySelectorAll('#account-form label[for="account-username-input"],#account-form label[for="account-password"]').forEach(label=>label.classList.remove('hidden'));
+    $('#account-submit').classList.remove('hidden');$('#account-mode').classList.remove('hidden');
+    $('#account-import-local').classList.add('hidden');$('#account-import-logout').classList.add('hidden');
+    accountMode='login';$('#account-submit').textContent='LOG IN';$('#account-mode').textContent='CREATE ACCOUNT';
+    $('#account-password').setAttribute('autocomplete','current-password')
+  }
+  function setAccountSuspended(reason){
+    accountSuspended=!!reason;
+    document.body.classList.toggle('account-suspended-active',accountSuspended);
+    const overlay=$('#account-suspended');
+    overlay.classList.toggle('hidden',!accountSuspended);
+    overlay.setAttribute('aria-hidden',String(!accountSuspended));
+    $('#account-ban-reason').textContent=accountSuspended?`ACCOUNT SUSPENDED // ${reason}`:'';
+  }
+  function cloudPayload(){return {...state,integrityVersion:7,integrity:checksumFor(state)}}
+  function localSaveCanMigrate(uid){
+    if(!localSaveExistedAtBoot)return false;
+    try{return hasValidIntegrity(JSON.parse(localStorage.getItem(SAVE_KEY)||'null'))&&(!localStorage.getItem(CLOUD_OWNER_KEY)||localStorage.getItem(CLOUD_OWNER_KEY)===uid)}
+    catch(error){console.warn('Could not validate local save for cloud migration:',error);return false}
+  }
+  function showLocalMigrationPrompt(username){
+    setAccountUi('');
+    $('#account-username-input').classList.add('hidden');$('#account-password').classList.add('hidden');
+    document.querySelectorAll('#account-form label[for="account-username-input"],#account-form label[for="account-password"]').forEach(label=>label.classList.add('hidden'));
+    $('#account-submit').classList.add('hidden');$('#account-mode').classList.add('hidden');
+    $('#account-import-local').classList.remove('hidden');$('#account-import-local').disabled=false;
+    $('#account-import-logout').classList.remove('hidden');
+    accountStatus(`SIGNED IN AS ${username.toUpperCase()} · IMPORT YOUR VERIFIED LOCAL SAVE TO CONTINUE.`);
+  }
+  function scheduleCloudSave(){
+    if(!cloudUser||cloudSyncing||accountSuspended)return;
+    cloudSavePending=true;window.clearTimeout(cloudSaveTimer);
+    cloudSaveTimer=window.setTimeout(()=>cloudSaveNow().catch(error=>{accountStatus(`CLOUD SAVE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud profile save failed:',error)}),1500)
+  }
+  async function cloudSaveNow(payload=cloudPayload()){
+    if(!cloudUser||!cloudSdk||accountSuspended)return;
+    window.clearTimeout(cloudSaveTimer);cloudSavePending=false;cloudSyncing=true;
+    try{
+      const reference=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),snapshot=await cloudSdk.getDoc(reference);
+      if(snapshot.exists()){
+        const previous=snapshot.data();
+        if(previous.isBanned===true){setAccountSuspended(previous.banReason||'Account suspended.');throw new Error(previous.banReason||'Account suspended.')}
+        await cloudSdk.updateDoc(reference,cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase()))
+      }else{
+        await cloudSdk.setDoc(reference,cloudProfileFields(payload,cloudUsername.toLowerCase(),true))
+      }
+      cloudLastSaveIntegrity=payload.integrity;
+      try{localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)}catch(error){console.warn('Could not record cloud profile owner:',error)}
+      accountStatus('CLOUD SAVE SYNCED');
+    }catch(error){
+      throw error
+    }finally{cloudSyncing=false}
+  }
+  function applyCloudSave(payload,uid){
+    if(!hasValidIntegrity(payload))throw new Error('Cloud save integrity verification failed.');
+    const serialized=JSON.stringify(payload);
+    localStorage.setItem(SAVE_KEY,serialized);localStorage.setItem(CLOUD_OWNER_KEY,uid);
+    cloudLastSaveIntegrity=payload.integrity;window.location.reload()
+  }
+  async function cloudImportLocalSave(){
+    if(!cloudUser)return;
+    let localPayload;
+    try{localPayload=JSON.parse(localStorage.getItem(SAVE_KEY)||'null')}catch(error){accountStatus('LOCAL SAVE CANNOT BE PARSED.',true);return}
+    if(!hasValidIntegrity(localPayload)){accountStatus('LOCAL SAVE FAILED INTEGRITY CHECK. IT WAS NOT UPLOADED.',true);return}
+    $('#account-import-local').disabled=true;accountStatus('IMPORTING VERIFIED LOCAL SAVE…');
+    try{await cloudSaveNow(cloudPayload());localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);window.location.reload()}
+    catch(error){$('#account-import-local').disabled=false;accountStatus(`IMPORT FAILED · ${cloudErrorMessage(error)}`,true);console.error('Local save migration failed:',error)}
+  }
+  async function cloudConnectUser(user){
+    if(!user||!cloudSdk||cloudConnectingUid===user.uid)return;
+    cloudConnectingUid=user.uid;
+    try{
+      const token=await cloudSdk.getIdTokenResult(user,true);
+      cloudAdminClaim=token.claims.admin===true;
+      const email=(user.email||'').toLowerCase();
+      cloudUsername=email.endsWith('@astra.game')?email.slice(0,-'@astra.game'.length):user.displayName||'PLAYER';
+      if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}
+      const reference=cloudSdk.doc(cloudSdk.db,'users',user.uid),snapshot=await cloudSdk.getDoc(reference),ownerUid=localStorage.getItem(CLOUD_OWNER_KEY);
+      if(snapshot.exists()){
+        const profile=snapshot.data();
+        if(profile.isBanned===true){cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
+        if(profile.savedState){
+          if(!hasValidIntegrity(profile.savedState)){accountStatus('CLOUD SAVE FAILED INTEGRITY CHECK. CONTACT SUPPORT.',true);console.error('Cloud save failed client integrity validation.');await cloudSdk.signOut(cloudSdk.auth);return}
+          const current=cloudPayload();
+          if(profile.savedState.integrity!==current.integrity||ownerUid!==user.uid){applyCloudSave(profile.savedState,user.uid);return}
+          cloudLastSaveIntegrity=profile.savedState.integrity
+        }else if(localSaveCanMigrate(user.uid)){
+          cloudUser=user;showLocalMigrationPrompt(cloudUsername);return
+        }else{
+          if(ownerUid&&ownerUid!==user.uid)state=freshState();
+          cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
+          await cloudSaveNow();window.location.reload();return
+        }
+      }else{
+        if(localSaveCanMigrate(user.uid)){cloudUser=user;showLocalMigrationPrompt(cloudUsername);return}
+        if(ownerUid&&ownerUid!==user.uid)state=freshState();
+        cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
+        await cloudSaveNow();window.location.reload();return
+      }
+      cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');
+      cloudSnapshotUnsubscribe=cloudSdk.onSnapshot(reference,change=>{
+        if(!change.exists())return;
+        const data=change.data();
+        if(data.isBanned===true){setAccountSuspended(data.banReason||'Account suspended by an administrator.');return}
+        if(accountSuspended)setAccountSuspended('');
+        const saved=data.savedState;
+        if(saved&&saved.integrity!==cloudLastSaveIntegrity&&!cloudSyncing){
+          if(!hasValidIntegrity(saved)){accountStatus('CLOUD SAVE FAILED INTEGRITY CHECK.',true);return}
+          if(saved.integrity!==cloudPayload().integrity){window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid)}
+        }
+      },error=>{accountStatus(`CLOUD LISTENER FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud profile listener failed:',error)});
+      accountStatus('CLOUD ACCOUNT CONNECTED')
+    }finally{cloudConnectingUid=''}
+  }
+  async function accountSubmit(event){
+    event.preventDefault();
+    const username=$('#account-username-input').value.trim(),password=$('#account-password').value;
+    if(!/^[A-Za-z0-9]{3,24}$/.test(username)){accountStatus('USERNAME MUST BE 3–24 LETTERS OR NUMBERS.',true);return}
+    if(password.length<6){accountStatus('PASSWORD MUST BE AT LEAST 6 CHARACTERS.',true);return}
+    if(!cloudSdk){accountStatus(`FIREBASE UNAVAILABLE · ${cloudErrorMessage(window.ASTRA_FIREBASE_ERROR)}`,true);return}
+    const email=`${username.toLowerCase()}@astra.game`,submit=$('#account-submit');submit.disabled=true;$('#account-mode').disabled=true;accountStatus(accountMode==='register'?'CREATING SECURE ACCOUNT…':'SIGNING IN…');cloudAuthBusy=true;
+    try{
+      let credential;
+      if(accountMode==='register'){
+        credential=await cloudSdk.createUserWithEmailAndPassword(cloudSdk.auth,email,password);
+        try{await reserveCloudUsername(credential.user,username)}
+        catch(error){await cloudSdk.deleteUser(credential.user);throw error}
+      }else credential=await cloudSdk.signInWithEmailAndPassword(cloudSdk.auth,email,password);
+      $('#account-password').value='';cloudAuthBusy=false;await cloudConnectUser(credential.user)
+    }catch(error){
+      cloudAuthBusy=false;$('#account-password').value='';accountStatus(`AUTHENTICATION FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase account authentication failed:',error)
+    }finally{submit.disabled=false;$('#account-mode').disabled=false}
+  }
+  function initializeFirebaseAccount(){
+    cloudSdk=window.ASTRA_FIREBASE_SDK||null;
+    if(!cloudSdk){accountStatus(`FIREBASE INITIALIZATION FAILED · ${cloudErrorMessage(window.ASTRA_FIREBASE_ERROR)}`,true);return}
+    $('#account-submit').disabled=false;$('#account-mode').disabled=false;accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.');
+    cloudSdk.onAuthStateChanged(cloudSdk.auth,user=>{
+      if(cloudAuthBusy)return;
+      if(user)cloudConnectUser(user).catch(error=>{accountStatus(`CLOUD LOGIN FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud account initialization failed:',error)});
+      else{cloudUser=null;cloudUsername='';cloudAdminClaim=false;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
+    },error=>{accountStatus(`AUTH STATE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase auth listener failed:',error)})
+  }
+  async function accountLogout(){
+    if(!cloudSdk||!cloudUser)return;
+    const button=$('#account-logout');button.disabled=true;
+    try{
+      if(cloudSavePending)await cloudSaveNow();
+      await cloudSdk.signOut(cloudSdk.auth);window.location.reload()
+    }catch(error){accountStatus(`LOGOUT SAVE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Could not finish cloud logout:',error);button.disabled=false}
+  }
   function saveToBase64(payload){
     const bytes=new TextEncoder().encode(JSON.stringify(payload));let binary='';
     for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
@@ -182,12 +378,15 @@
     $('#save-export-code').value=saveToBase64(payload);
     $('#save-transfer-status').textContent='Save exported with its verified integrity checksum.'
   }
-  function importSaveTransfer(){
+  async function importSaveTransfer(){
     const status=$('#save-transfer-status');
     try{
       const raw=decodeSaveTransfer($('#save-import-code').value),payload=JSON.parse(raw);
       if(!hasValidIntegrity(payload))throw new Error('Integrity check failed. The save is invalid or has been modified.');
       localStorage.setItem(SAVE_KEY,raw);
+      if(cloudUser){
+        state=loadState();save();await cloudSaveNow();localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)
+      }
       status.textContent='Save verified. Reloading with the imported profile...';
       window.location.reload()
     }catch(error){
@@ -301,7 +500,7 @@
   function closeModal(id){$(`#${id}`).classList.add('hidden');if(id==='inspector-modal')inspectingId=null;if(id==='admin-login-modal'){clearAdminPassphrase();document.body.classList.remove('security-admin-login')}}
   const ADMIN_HASH='c29701fb2efb96071fdcc06b510fb50317c892c05952b5d498df67f5a742b252';
   function populateAdminOptions(){const characterSelect=$('#admin-character-select'),weaponSelect=$('#admin-weapon-select');if(!characterSelect.options.length)characters.forEach(character=>{const option=document.createElement('option');option.value=character.id;option.textContent=`${character.name} · ${character.rarity}`;characterSelect.append(option)});if(!weaponSelect.options.length)weapons.filter(weapon=>weapon.signature).forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity}`;weaponSelect.append(option)})}
-  function renderAdminConsole(){if(!adminAuthenticated)return;populateAdminOptions();$('#admin-force-secret').classList.toggle('active',state.forceNextRarity==='SECRET');$('#admin-force-secret').setAttribute('aria-pressed',String(state.forceNextRarity==='SECRET'));$('#admin-force-error').classList.toggle('active',state.forceNextRarity==='ERROR');$('#admin-force-error').setAttribute('aria-pressed',String(state.forceNextRarity==='ERROR'));$('#admin-force-status').textContent=state.forceNextRarity?`${state.forceNextRarity} GUARANTEED ON NEXT SUMMON`:'NO FORCED RARITY';$('#admin-creator-badge').classList.toggle('active',state.creatorBadge);$('#admin-creator-badge').setAttribute('aria-pressed',String(state.creatorBadge));$('#admin-creator-badge').textContent=state.creatorBadge?'CREATOR BADGE · ENABLED':'CREATOR BADGE · DISABLED'}
+  function renderAdminConsole(){if(!adminAuthenticated)return;populateAdminOptions();$('#admin-force-secret').classList.toggle('active',state.forceNextRarity==='SECRET');$('#admin-force-secret').setAttribute('aria-pressed',String(state.forceNextRarity==='SECRET'));$('#admin-force-error').classList.toggle('active',state.forceNextRarity==='ERROR');$('#admin-force-error').setAttribute('aria-pressed',String(state.forceNextRarity==='ERROR'));$('#admin-force-status').textContent=state.forceNextRarity?`${state.forceNextRarity} GUARANTEED ON NEXT SUMMON`:'NO FORCED RARITY';$('#admin-creator-badge').classList.toggle('active',state.creatorBadge);$('#admin-creator-badge').setAttribute('aria-pressed',String(state.creatorBadge));$('#admin-creator-badge').textContent=state.creatorBadge?'CREATOR BADGE · ENABLED':'CREATOR BADGE · DISABLED';renderCloudPlayerManager()}
   function openAdminConsole(){if(!adminAuthenticated)return;renderAdminConsole();openModal('admin-console-modal')}
   function openAdminLogin(){if(adminAuthenticated){openAdminConsole();return}$('#admin-passphrase').value='';$('#admin-login-status').textContent='AUTHENTICATION REQUIRED';if(securityLocked)document.body.classList.add('security-admin-login');openModal('admin-login-modal');$('#admin-passphrase').focus()}
   function clearAdminPassphrase(){$('#admin-passphrase').value=''}
@@ -314,6 +513,126 @@
   function adminRefillAndReset(){commitAdminChange(()=>{state.stamina=MAX_STAMINA;state.staminaUpdatedAt=Date.now();state.worldBossCooldownUntil=0;state.worldBossRefreshAt=Date.now()+WORLD_BOSS_COOLDOWN_MS},'Stamina refilled; World Boss cooldown reset.')}
   function adminToggleCreatorBadge(){commitAdminChange(()=>{state.creatorBadge=!state.creatorBadge},`Creator badge ${state.creatorBadge?'disabled':'enabled'}.`)}
   function adminToggleLogoTrigger(){const now=Date.now();logoTapTimes=logoTapTimes.filter(time=>now-time<=2000);logoTapTimes.push(now);if(logoTapTimes.length>=7){logoTapTimes=[];openAdminLogin()}}
+  function populateCloudManagerOptions(){
+    const characterSelect=$('#cloud-character-select'),weaponSelect=$('#cloud-weapon-select');
+    if(!characterSelect.options.length)characters.forEach(character=>{const option=document.createElement('option');option.value=character.id;option.textContent=`${character.name} · ${character.rarity}`;characterSelect.append(option)});
+    if(!weaponSelect.options.length)weapons.forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity}`;weaponSelect.append(option)})
+  }
+  function renderCloudPlayerManager(){
+    populateCloudManagerOptions();
+    const status=$('#cloud-manager-status'),refresh=$('#cloud-player-refresh');
+    refresh.disabled=!cloudAdminClaim||!cloudUser;
+    if(!cloudUser){status.textContent='SIGN IN TO AN ADMINISTRATOR ACCOUNT.';return}
+    if(!cloudAdminClaim){status.textContent='CLOUD ADMIN CLAIM REQUIRED · SHA-256 LOGIN ALONE CANNOT AUTHORIZE CLOUD WRITES.';return}
+    if(!cloudPlayers.length&&status.textContent.startsWith('CREATOR AUTHENTICATION'))status.textContent='PRESS REFRESH TO LOAD PLAYER DIRECTORY.'
+  }
+  function renderCloudPlayerList(){
+    const container=$('#cloud-player-list');container.replaceChildren();
+    cloudPlayers.forEach(player=>{
+      const button=document.createElement('button');button.type='button';button.className=`cloud-player-row${cloudSelectedPlayer===player.uid?' selected':''}`;button.dataset.uid=player.uid;
+      const identity=document.createElement('span'),username=document.createElement('b'),summary=document.createElement('small'),status=document.createElement('i');
+      username.textContent=player.username;summary.textContent=`${player.gems.toLocaleString()} G · ${player.dust.toLocaleString()} D · ${player.highTierCount} SECRET/ERROR · ${player.pvpRating} RATING`;status.textContent=player.isBanned?'BANNED':'ACTIVE';status.className=player.isBanned?'banned':'active';
+      identity.append(username,summary);button.append(identity,status);container.append(button)
+    });
+    const selected=cloudPlayers.find(player=>player.uid===cloudSelectedPlayer),editor=$('#cloud-player-editor');
+    editor.classList.toggle('hidden',!selected);
+    if(selected){$('#cloud-player-name').textContent=`${selected.username} · ${selected.uid}`;$('#cloud-player-summary').textContent=`${selected.gems.toLocaleString()} Gems · ${selected.dust.toLocaleString()} Dust · ${selected.highTierCount} high-tier copies · ${selected.isBanned?'BANNED':'ACTIVE'}`;$('#cloud-toggle-ban').textContent=selected.isBanned?'UNBAN PLAYER':'BAN PLAYER';$('#cloud-ban-reason').disabled=selected.isBanned}
+  }
+  function freshWipedCloudSave(){
+    const wiped={
+      gems:0,dust:0,pity:0,errorPity:0,bannerId:'celestial',collection:{},progression:{},dailyClaimDate:'',
+      expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:0,staminaUpdatedAt:Date.now(),
+      staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',
+      playerId:`PID-${createPlayerId()}`,unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},
+      worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',
+      creatorBadge:false,forceNextRarity:'',pvpRating:0,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatchIds:[],redeemedGiftcodes:[]
+    };
+    wiped.integrityVersion=7;wiped.integrity=checksumFor(wiped);return wiped
+  }
+  function cloudManagerProfile(save,previous){
+    const profile=cloudProfileFields(save,previous.username||'unknown');
+    profile.isBanned=previous.isBanned===true;profile.banReason=previous.banReason||'';
+    return profile
+  }
+  async function refreshCloudPlayers(){
+    const status=$('#cloud-manager-status');
+    if(!cloudUser||!cloudSdk){status.textContent='SIGN IN TO AN ADMINISTRATOR ACCOUNT.';return}
+    try{
+      const token=await cloudSdk.getIdTokenResult(cloudUser,true);cloudAdminClaim=token.claims.admin===true;
+      if(!cloudAdminClaim){status.textContent='DENIED · THIS ACCOUNT HAS NO SERVER-VERIFIED ADMIN CLAIM.';renderCloudPlayerManager();return}
+      status.textContent='LOADING REGISTERED ACCOUNTS…';
+      const directory=await cloudSdk.getDocs(cloudSdk.collection(cloudSdk.db,'users'));
+      cloudPlayers=directory.docs.map(document=>{
+        const data=document.data(),inventory=data.inventory&&typeof data.inventory==='object'?data.inventory:{};
+        const highTierCount=Object.entries(inventory).reduce((sum,[id,count])=>sum+(/^secret-|^error-/.test(id)&&Number.isFinite(count)?count:0),0);
+        return {uid:document.id,username:data.username||'unknown',gems:Number(data.gems)||0,dust:Number(data.dust)||0,highTierCount,pvpRating:Number(data.pvpRating)||0,isBanned:data.isBanned===true,banReason:data.banReason||''}
+      }).sort((a,b)=>a.username.localeCompare(b.username));
+      if(!cloudPlayers.some(player=>player.uid===cloudSelectedPlayer))cloudSelectedPlayer='';
+      status.textContent=`${cloudPlayers.length} ACCOUNT${cloudPlayers.length===1?'':'S'} LOADED · FIRESTORE ADMIN CLAIM VERIFIED`;
+      renderCloudPlayerList()
+    }catch(error){status.textContent=`DIRECTORY ERROR · ${cloudErrorMessage(error)}`;console.error('Could not load cloud player directory:',error)}
+  }
+  async function manageCloudPlayer(action,details={}){
+    if(!cloudSdk||!cloudUser||!cloudAdminClaim||!cloudSelectedPlayer){$('#cloud-manager-status').textContent='SELECT A PLAYER WITH CLOUD ADMIN ACCESS.';return}
+    const status=$('#cloud-manager-status');status.textContent='APPLYING FIRESTORE ADMIN CHANGE…';
+    try{
+      const token=await cloudSdk.getIdTokenResult(cloudUser,true);
+      if(token.claims.admin!==true){cloudAdminClaim=false;status.textContent='DENIED · THIS ACCOUNT HAS NO SERVER-VERIFIED ADMIN CLAIM.';renderCloudPlayerManager();return}
+      const reference=cloudSdk.doc(cloudSdk.db,'users',cloudSelectedPlayer),snapshot=await cloudSdk.getDoc(reference);
+      if(!snapshot.exists())throw new Error('Player account was not found.');
+      const previous=snapshot.data();
+      if(action==='ban'){
+        const reason=typeof details.reason==='string'?details.reason.trim().slice(0,180):'Account suspended by an administrator.';
+        await cloudSdk.updateDoc(reference,{isBanned:!details.unban,banReason:details.unban?'':reason,updatedAt:cloudSdk.serverTimestamp()})
+      }else{
+        let save;
+        if(action==='wipe')save=freshWipedCloudSave();
+        else{
+          if(previous.savedState&&!hasValidIntegrity(previous.savedState))throw new Error('Player save failed integrity verification.');
+          save=previous.savedState?JSON.parse(JSON.stringify(previous.savedState)):freshState();
+          if(!Number.isSafeInteger(save.gems)||save.gems<0||save.gems>2000000000||!Number.isSafeInteger(save.dust)||save.dust<0||save.dust>2000000000)throw new Error('Player save contains invalid resource values.');
+          if(!save.collection||typeof save.collection!=='object'||Array.isArray(save.collection)||!save.progression||typeof save.progression!=='object')throw new Error('Player save contains invalid roster data.');
+          save.collection=save.collection||{};save.progression=save.progression||{};save.unlockedWeapons=Array.isArray(save.unlockedWeapons)?save.unlockedWeapons:[];save.weaponDuplicates=save.weaponDuplicates&&typeof save.weaponDuplicates==='object'?save.weaponDuplicates:{};save.weaponRefinements=save.weaponRefinements&&typeof save.weaponRefinements==='object'?save.weaponRefinements:{};save.equippedWeapons=save.equippedWeapons&&typeof save.equippedWeapons==='object'?save.equippedWeapons:{};
+          if(action==='resources'){
+            const gemsDelta=Number(details.gemsDelta),dustDelta=Number(details.dustDelta);
+            if(!Number.isSafeInteger(gemsDelta)||!Number.isSafeInteger(dustDelta)||Math.abs(gemsDelta)>100000000||Math.abs(dustDelta)>100000000)throw new Error('Resource changes are invalid.');
+            save.gems=Math.max(0,Math.min(2000000000,save.gems+gemsDelta));save.dust=Math.max(0,Math.min(2000000000,save.dust+dustDelta))
+          }else if(action==='grant-character'){
+            const character=characters.find(item=>item.id===details.characterId);
+            if(!character)throw new Error('Character selection is invalid.');
+            save.collection[character.id]=(save.collection[character.id]||0)+1;
+            if(!save.progression[character.id])save.progression[character.id]={level:1,awakening:0,shards:0}
+          }else if(action==='grant-weapon'){
+            const weapon=weaponById(details.weaponId);
+            if(!weapon)throw new Error('Weapon selection is invalid.');
+            if(!save.unlockedWeapons.includes(weapon.id))save.unlockedWeapons.push(weapon.id);
+            else save.weaponDuplicates[weapon.id]=Math.min(99,(save.weaponDuplicates[weapon.id]||0)+1)
+          }else if(action==='reset-pity'){
+            save.pity=0;save.errorPity=0
+          }else throw new Error('Unknown player management action.');
+          save.integrityVersion=7;save.integrity=checksumFor(save)
+        }
+        await cloudSdk.updateDoc(reference,cloudManagerProfile(save,previous))
+      }
+      status.textContent='PLAYER UPDATE COMMITTED.';
+      await refreshCloudPlayers()
+    }catch(error){status.textContent=`PLAYER UPDATE FAILED · ${cloudErrorMessage(error)}`;console.error(`Cloud player action ${action} failed:`,error)}
+  }
+  async function cloudEditResources(){
+    const gemsDelta=Number($('#cloud-gems-delta').value),dustDelta=Number($('#cloud-dust-delta').value);
+    if(!Number.isSafeInteger(gemsDelta)||!Number.isSafeInteger(dustDelta)){showToast('Enter whole-number resource adjustments.');return}
+    await manageCloudPlayer('resources',{gemsDelta,dustDelta})
+  }
+  function cloudToggleBan(){
+    const selected=cloudPlayers.find(player=>player.uid===cloudSelectedPlayer);if(!selected)return;
+    const unban=selected.isBanned,reason=$('#cloud-ban-reason').value.trim();
+    if(!unban&&!reason){showToast('Enter a ban reason first.');return}
+    manageCloudPlayer('ban',{unban,reason})
+  }
+  function cloudWipeSelected(){
+    if(!cloudSelectedPlayer||!window.confirm('Permanently wipe this player’s cloud save, roster, weapons, resources, and PvP progress?'))return;
+    manageCloudPlayer('wipe')
+  }
   function pvpSetStatus(message){$('#pvp-status').textContent=message}
   function pvpCharacter(id){return characters.find(character=>character.id===id)||null}
   function pvpWeapon(id){return weaponById(id)}
@@ -482,7 +801,7 @@
   }
   function pvpStartClock(){window.clearInterval(pvpArena.timer);pvpArena.timer=window.setInterval(pvpTick,250);pvpTick()}
   function pvpTick(){
-    if(securityLocked)return;
+    if(securityLocked||accountSuspended)return;
     const match=pvpArena.match;if(!match)return;
     if(match.phase==='ban'){
       const remaining=Math.max(0,Math.ceil((match.turnDeadline-Date.now())/1000));$('#pvp-ban-clock').textContent=String(remaining);
@@ -730,13 +1049,19 @@
     const flight=Math.max(0,Math.min(1,(age-1800)/1600)),mx=innerWidth*(.15+.34*flight),my=innerHeight*(.10+.4*flight);
     if(age>=1800&&age<3400){if(!fakeoutDone){fakeoutDone=true;playWhoosh()}if(cutsceneBest==='SR'){drawMeteor(mx-48*Math.sin(t*.004),my,t,'#b861ff',.92);drawMeteor(mx+48*Math.sin(t*.004),my-28,t,'#e8a5ff',.72);for(let i=0;i<3;i++){const a=t*.01+i*2.1;ctx.strokeStyle='#d886ff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(mx,my,30+i*12,a,a+1.4);ctx.stroke()}}else if(cutsceneBest==='SSR'){drawMeteor(mx,my,t,'#fff3b0',1.45);ctx.fillStyle='#fff8d8';ctx.globalAlpha=.35;ctx.beginPath();ctx.arc(mx,my,45+Math.sin(t*.02)*9,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}else if(cutsceneBest==='SECRET'){drawMeteor(mx,my,t,'#f7f2ff',1.2)}else drawMeteor(mx,my,t,'#52e8ff',.8)}
     if(age>=3400){const centerX=innerWidth*.5,centerY=innerHeight*.5;if(cutsceneBest==='SSR'&&age<4100){drawMeteor(centerX,centerY,t,'#fff7ce',2);const flare=ctx.createRadialGradient(centerX,centerY,2,centerX,centerY,innerWidth*.42);flare.addColorStop(0,'rgba(255,255,240,.9)');flare.addColorStop(1,'rgba(255,198,61,0)');ctx.fillStyle=flare;ctx.fillRect(0,0,innerWidth,innerHeight)}else if(cutsceneBest==='SECRET'){if(!impactDone){impactDone=true;spawnShock(centerX,centerY,'#ffffff');['#ff305b','#ff9d2e','#fff23d','#45ed7b','#37dfff','#4d79ff','#bd4dff'].forEach(color=>{for(let i=0;i<3;i++)spawnBurst(centerX,centerY,color,15,1)});playTone(150,.8,'sine',.16,35)}ctx.save();for(let i=0;i<7;i++){const angle=i*Math.PI*2/7+Math.sin(t*.001)*.08;ctx.strokeStyle=['#ff305b','#ff9d2e','#fff23d','#45ed7b','#37dfff','#4d79ff','#bd4dff'][i];ctx.globalAlpha=.7;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(centerX,centerY);ctx.lineTo(centerX+Math.cos(angle)*innerWidth,centerY+Math.sin(angle)*innerHeight);ctx.stroke();const shardX=centerX+Math.cos(angle)*(age-3400)*.34,shardY=centerY+Math.sin(angle)*(age-3400)*.34;ctx.globalAlpha=Math.max(0,1-(age-3400)/1500);ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.moveTo(shardX,shardY);ctx.lineTo(shardX+Math.cos(angle+.6)*14,shardY+Math.sin(angle+.6)*14);ctx.lineTo(shardX+Math.cos(angle-.6)*10,shardY+Math.sin(angle-.6)*10);ctx.closePath();ctx.fill()}ctx.restore()}else if(cutsceneBest==='SR'){if(!impactDone)beginImpact();drawMeteor(centerX,centerY,t,'#dba0ff',1)}else if(cutsceneBest==='R'){if(!impactDone)beginImpact();drawMeteor(centerX,centerY,t,'#76f5ff',.72)}else if(cutsceneBest==='SSR'&&age>=4100){if(!impactDone)beginImpact();drawMeteor(centerX,centerY,t,'#fff7ce',1.8)}}}
-  function frame(t){requestAnimationFrame(frame);if(securityLocked){last=t;return}if(!last)last=t;frameAccumulator=Math.min(frameAccumulator+Math.min(t-last,.05*1000),FRAME_STEP*3);last=t;if(frameAccumulator<FRAME_STEP)return;const steps=Math.min(3,Math.floor(frameAccumulator/FRAME_STEP)),dt=steps/60;frameAccumulator-=steps*FRAME_STEP;fpsFrames++;fpsTime+=dt;if(fpsTime>=.5){$('#fps').textContent=String(Math.min(60,Math.round(fpsFrames/fpsTime)));fpsFrames=0;fpsTime=0}if(t-lastFarmUiRefresh>=500){lastFarmUiRefresh=t;updateFarmTimers()}updateRaidBattle(t);updateWorldBossBattle(t);ctx.clearRect(0,0,innerWidth,innerHeight);
+  function frame(t){requestAnimationFrame(frame);if(securityLocked||accountSuspended){last=t;return}if(!last)last=t;frameAccumulator=Math.min(frameAccumulator+Math.min(t-last,.05*1000),FRAME_STEP*3);last=t;if(frameAccumulator<FRAME_STEP)return;const steps=Math.min(3,Math.floor(frameAccumulator/FRAME_STEP)),dt=steps/60;frameAccumulator-=steps*FRAME_STEP;fpsFrames++;fpsTime+=dt;if(fpsTime>=.5){$('#fps').textContent=String(Math.min(60,Math.round(fpsFrames/fpsTime)));fpsFrames=0;fpsTime=0}if(t-lastFarmUiRefresh>=500){lastFarmUiRefresh=t;updateFarmTimers()}updateRaidBattle(t);updateWorldBossBattle(t);ctx.clearRect(0,0,innerWidth,innerHeight);
     if(phase==='cutscene'){drawCutscene(t);if(t-cutsceneStarted>=CUTSCENE_MS)finishCutscene()}
     for(const s of shockPool){if(!s.active)continue;s.life-=dt;if(s.life<=0){s.active=false;continue}s.radius+=s.speed*dt;ctx.globalAlpha=s.life/s.maxLife;ctx.strokeStyle=s.color;ctx.lineWidth=2+s.life*2;ctx.beginPath();ctx.ellipse(s.x,s.y,s.radius,s.radius*.46,0,0,Math.PI*2);ctx.stroke()}
     for(const bolt of boltPool){if(!bolt.active)continue;bolt.life-=dt;if(bolt.life<=0){bolt.active=false;continue}ctx.globalAlpha=bolt.life/bolt.maxLife;ctx.strokeStyle='#f0e2ff';ctx.lineWidth=2;ctx.shadowBlur=15;ctx.shadowColor='#bc7fff';ctx.beginPath();for(let i=0;i<bolt.count;i++)i?ctx.lineTo(bolt.points[i*2],bolt.points[i*2+1]):ctx.moveTo(bolt.points[0],bolt.points[1]);ctx.stroke();ctx.shadowBlur=0}
     for(const p of pool){if(!p.active)continue;p.life-=dt;if(p.life<=0){p.active=false;continue}p.x+=p.vx*dt*60;p.y+=p.vy*dt*60;p.vx*=.985;p.vy*=.985;ctx.globalAlpha=Math.min(1,p.life*2)*(p.life/p.maxLife);ctx.fillStyle=p.color;if(p.kind)ctx.fillRect(p.x,p.y,p.size*.8,p.size*5);else{ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill()}}ctx.globalAlpha=1
   }
   const FRAME_STEP=1000/60;let last=0,fpsFrames=0,fpsTime=0,frameAccumulator=0;
+  $('#account-form').addEventListener('submit',accountSubmit);
+  $('#account-mode').addEventListener('click',()=>{accountMode=accountMode==='login'?'register':'login';$('#account-submit').textContent=accountMode==='login'?'LOG IN':'CREATE ACCOUNT';$('#account-mode').textContent=accountMode==='login'?'CREATE ACCOUNT':'BACK TO LOG IN';$('#account-password').setAttribute('autocomplete',accountMode==='login'?'current-password':'new-password');accountStatus(accountMode==='login'?'SIGN IN TO YOUR ASTRA ACCOUNT.':'CREATE AN ACCOUNT WITH A UNIQUE USERNAME.')});
+  $('#account-import-local').addEventListener('click',cloudImportLocalSave);
+  $('#account-import-logout').addEventListener('click',accountLogout);
+  $('#account-logout').addEventListener('click',accountLogout);
+  $('#account-suspended-logout').addEventListener('click',accountLogout);
   $('#sound-toggle').addEventListener('click',toggleSound);renderSoundToggle();
   $('.brand').addEventListener('click',adminToggleLogoTrigger);
   document.addEventListener('keydown',event=>{if(event.ctrlKey&&event.shiftKey&&event.altKey&&event.key.toLowerCase()==='a'&&!event.repeat){event.preventDefault();openAdminLogin()}});
@@ -750,6 +1075,14 @@
   $('#admin-force-secret').addEventListener('click',()=>toggleAdminForceRarity('SECRET'));
   $('#admin-force-error').addEventListener('click',()=>toggleAdminForceRarity('ERROR'));
   $('#admin-creator-badge').addEventListener('click',adminToggleCreatorBadge);
+  $('#cloud-player-refresh').addEventListener('click',refreshCloudPlayers);
+  $('#cloud-player-list').addEventListener('click',event=>{const row=event.target.closest('button[data-uid]');if(!row)return;cloudSelectedPlayer=row.dataset.uid;renderCloudPlayerList()});
+  $('#cloud-apply-resources').addEventListener('click',cloudEditResources);
+  $('#cloud-grant-character').addEventListener('click',()=>manageCloudPlayer('grant-character',{characterId:$('#cloud-character-select').value}));
+  $('#cloud-grant-weapon').addEventListener('click',()=>manageCloudPlayer('grant-weapon',{weaponId:$('#cloud-weapon-select').value}));
+  $('#cloud-toggle-ban').addEventListener('click',cloudToggleBan);
+  $('#cloud-reset-pity').addEventListener('click',()=>manageCloudPlayer('reset-pity'));
+  $('#cloud-wipe-save').addEventListener('click',cloudWipeSelected);
   $('#transfer-open').addEventListener('click',()=>{exportSaveTransfer();openModal('transfer-modal')});
   $('#save-export-copy').addEventListener('click',async()=>{const code=$('#save-export-code').value;if(!code){exportSaveTransfer()}try{await navigator.clipboard.writeText($('#save-export-code').value);$('#save-transfer-status').textContent='Transfer code copied to clipboard.'}catch(error){$('#save-transfer-status').textContent='Clipboard access unavailable. Select and copy the exported code manually.';console.warn('Could not copy save transfer code:',error)}});
   $('#save-import-button').addEventListener('click',importSaveTransfer);
@@ -781,7 +1114,9 @@
   $('#reveal-all').addEventListener('click',revealAll);$('#skip-cutscene').addEventListener('click',skipSequence);
   $('#continue').addEventListener('click',finishReveal);$('#secret-close').addEventListener('click',closeSecret);
   $('#secret-overlay').addEventListener('click',e=>{if(!e.target.closest('#secret-close'))closeSecret()});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal').forEach(m=>m.classList.add('hidden'));if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.querySelectorAll('.modal').forEach(m=>{if(m.id!=='account-modal')m.classList.add('hidden')});if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
   window.addEventListener('storage',event=>{if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector()});
   initializePortraitMotion();initializeDevToolsProtection();resize();window.addEventListener('resize',resize,{passive:true});renderBanner();renderBannerRateDetails();renderResources();save();if(integrityViolation){integrityViolation=false;showIntegrityWarning()}requestAnimationFrame(frame);
+  window.addEventListener('astra-firebase-ready',initializeFirebaseAccount,{once:true});
+  if(window.ASTRA_FIREBASE_SDK||window.ASTRA_FIREBASE_ERROR)initializeFirebaseAccount();
 })();

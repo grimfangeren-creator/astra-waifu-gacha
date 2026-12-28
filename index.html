@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
@@ -18,6 +18,31 @@
       <span class="security-lockdown-sigil" aria-hidden="true">⌁</span>
       <strong>SYSTEM SECURITY LOCKDOWN</strong>
       <p>SYSTEM SECURITY LOCKDOWN // DEVTOOLS DETECTED — Close Developer Tools to resume.</p>
+    </div>
+  </div>
+  <div id="account-modal" class="modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
+    <form id="account-form" class="account-panel">
+      <span class="eyebrow">SEASON 1 · CLOUD ARCHIVE AUTHENTICATION</span>
+      <h1 id="account-title">Welcome back.</h1>
+      <p class="account-intro">Sign in or create an account to sync your verified roster across devices.</p>
+      <label for="account-username-input">USERNAME</label>
+      <input id="account-username-input" type="text" minlength="3" maxlength="24" autocomplete="username" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9]{3,24}" required>
+      <label for="account-password">PASSWORD</label>
+      <input id="account-password" type="password" minlength="6" autocomplete="current-password" required>
+      <p id="account-status" role="status" aria-live="polite">CONNECTING TO CLOUD ARCHIVE…</p>
+      <button id="account-submit" class="account-primary" type="submit" disabled>LOG IN</button>
+      <button id="account-mode" class="account-mode" type="button" disabled>CREATE ACCOUNT</button>
+      <button id="account-import-local" class="account-import hidden" type="button">IMPORT LOCAL SAVE TO CLOUD</button>
+      <button id="account-import-logout" class="account-mode hidden" type="button">LOG OUT</button>
+      <small class="account-footnote">Username is used as a private sign-in alias. Never reuse a password from another service.</small>
+    </form>
+  </div>
+  <div id="account-suspended" class="account-suspended hidden" role="alert" aria-live="assertive">
+    <div class="account-suspended-panel">
+      <span class="security-lockdown-sigil" aria-hidden="true">⌁</span>
+      <strong>ACCOUNT SUSPENDED</strong>
+      <p id="account-ban-reason">Account access has been suspended.</p>
+      <button id="account-suspended-logout" type="button">LOG OUT</button>
     </div>
   </div>
   <div class="app-shell">
@@ -35,6 +60,7 @@
       <button id="pvp-open" class="pvp-open" type="button">PVP ARENA</button>
       <button id="transfer-open" class="transfer-open" type="button">TRANSFER SAVE</button>
       <button id="giftcode-open" class="giftcode-open" type="button">GIFT CODE</button>
+      <div class="account-indicator"><span id="account-username">OFFLINE</span><button id="account-logout" type="button">LOGOUT</button></div>
       <button id="archive-open" class="archive-button"><span>▤</span> <span>ARCHIVE</span><b id="owned-count">00</b></button>
     </header>
 
@@ -280,6 +306,18 @@
         </div>
         <p id="admin-force-status" class="admin-status" role="status">NO FORCED RARITY</p>
       </section>
+      <section class="admin-section cloud-player-manager" aria-label="Cloud player manager">
+        <div class="cloud-manager-heading"><h3>CLOUD PLAYER MANAGER</h3><button id="cloud-player-refresh" class="admin-action" type="button">REFRESH</button></div>
+        <p id="cloud-manager-status" class="admin-status" role="status">CREATOR AUTHENTICATION REQUIRED</p>
+        <div id="cloud-player-list" class="cloud-player-list" aria-label="Registered players"></div>
+        <div id="cloud-player-editor" class="cloud-player-editor hidden">
+          <div class="cloud-selected-player"><b id="cloud-player-name"></b><small id="cloud-player-summary"></small></div>
+          <div class="cloud-edit-row"><label for="cloud-gems-delta">GEMS ±</label><input id="cloud-gems-delta" type="number" step="1" value="0"><label for="cloud-dust-delta">DUST ±</label><input id="cloud-dust-delta" type="number" step="1" value="0"><button id="cloud-apply-resources" class="admin-action" type="button">APPLY</button></div>
+          <div class="cloud-control-row"><select id="cloud-character-select" aria-label="Character to grant"></select><button id="cloud-grant-character" class="admin-action" type="button">GRANT CHARACTER</button></div>
+          <div class="cloud-control-row"><select id="cloud-weapon-select" aria-label="Signature weapon to grant"></select><button id="cloud-grant-weapon" class="admin-action" type="button">GRANT WEAPON</button></div>
+          <div class="cloud-control-row"><input id="cloud-ban-reason" type="text" maxlength="180" value="Gian lận / Lợi dụng bug" aria-label="Ban reason"><button id="cloud-toggle-ban" class="admin-action" type="button">BAN / UNBAN</button><button id="cloud-reset-pity" class="admin-action" type="button">RESET PITY</button><button id="cloud-wipe-save" class="admin-action cloud-danger" type="button">WIPE SAVE</button></div>
+        </div>
+      </section>
       <p class="admin-disclaimer">Changes are saved to this Season 1 profile and included in its integrity checksum.</p>
     </div>
   </div>
@@ -335,9 +373,23 @@
     </div>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="data.js?v=7"></script>
+  <script src="data.js?v=8"></script>
   <script src="artGenerator.js?v=2"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
-  <script src="game.js?v=15"></script>
+  <script type="module">
+    try {
+      const [appSdk,authSdk,firestoreSdk]=await Promise.all([
+        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
+        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')
+      ]);
+      const app=appSdk.initializeApp(window.GACHA_DATA.firebaseConfig);
+      window.ASTRA_FIREBASE_SDK={app,auth:authSdk.getAuth(app),db:firestoreSdk.getFirestore(app),onAuthStateChanged:authSdk.onAuthStateChanged,createUserWithEmailAndPassword:authSdk.createUserWithEmailAndPassword,signInWithEmailAndPassword:authSdk.signInWithEmailAndPassword,signOut:authSdk.signOut,deleteUser:authSdk.deleteUser,getIdTokenResult:authSdk.getIdTokenResult,doc:firestoreSdk.doc,collection:firestoreSdk.collection,getDoc:firestoreSdk.getDoc,getDocs:firestoreSdk.getDocs,setDoc:firestoreSdk.setDoc,updateDoc:firestoreSdk.updateDoc,onSnapshot:firestoreSdk.onSnapshot,runTransaction:firestoreSdk.runTransaction,serverTimestamp:firestoreSdk.serverTimestamp};
+    } catch (error) {
+      window.ASTRA_FIREBASE_ERROR=error;
+    }
+    window.dispatchEvent(new Event('astra-firebase-ready'));
+  </script>
+  <script src="game.js?v=18"></script>
 </body>
 </html>

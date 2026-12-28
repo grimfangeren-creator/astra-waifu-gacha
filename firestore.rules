@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function cloudAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function validOwnUsername(username) {
+      return username is string
+        && username.matches('^[a-z0-9]{3,24}$')
+        && request.auth.token.email == username + '@astra.game';
+    }
+
+    function validPlayerFields() {
+      return request.resource.data.keys().hasOnly([
+          'username', 'gems', 'dust', 'pitySecret', 'pityError', 'inventory',
+          'weapons', 'pvpRating', 'usedCodes', 'savedState', 'saveIntegrity',
+          'isBanned', 'banReason', 'updatedAt'
+        ])
+        && request.resource.data.username is string
+        && request.resource.data.gems is int
+        && request.resource.data.gems >= 0
+        && request.resource.data.gems <= 2000000000
+        && request.resource.data.dust is int
+        && request.resource.data.dust >= 0
+        && request.resource.data.dust <= 2000000000
+        && request.resource.data.pitySecret is int
+        && request.resource.data.pitySecret >= 0
+        && request.resource.data.pitySecret <= 120
+        && request.resource.data.pityError is int
+        && request.resource.data.pityError >= 0
+        && request.resource.data.pityError <= 300
+        && request.resource.data.inventory is map
+        && request.resource.data.weapons is map
+        && request.resource.data.usedCodes is list
+        && request.resource.data.savedState is map
+        && request.resource.data.savedState.integrityVersion == 7
+        && request.resource.data.saveIntegrity is string
+        && request.resource.data.saveIntegrity == request.resource.data.savedState.integrity;
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || cloudAdmin());
+      allow list: if cloudAdmin();
+      allow create: if cloudAdmin()
+        || (signedIn()
+          && request.auth.uid == uid
+          && validOwnUsername(request.resource.data.username)
+          && validPlayerFields()
+          && request.resource.data.isBanned == false
+          && request.resource.data.banReason == '');
+      allow update: if cloudAdmin()
+        || (signedIn()
+          && request.auth.uid == uid
+          && validPlayerFields()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'gems', 'dust', 'pitySecret', 'pityError', 'inventory', 'weapons',
+            'pvpRating', 'usedCodes', 'savedState', 'saveIntegrity', 'updatedAt'
+          ])
+          && request.resource.data.username == resource.data.username
+          && request.resource.data.isBanned == resource.data.isBanned
+          && request.resource.data.banReason == resource.data.banReason);
+      allow delete: if cloudAdmin();
+    }
+
+    match /usernames/{username} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && validOwnUsername(username)
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username;
+      allow delete: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && validOwnUsername(username);
+      allow update: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
