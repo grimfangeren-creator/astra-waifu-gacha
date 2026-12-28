@@ -19,7 +19,7 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly([
           'username', 'gems', 'dust', 'pitySecret', 'pityError', 'inventory',
           'weapons', 'pvpRating', 'usedCodes', 'savedState', 'saveIntegrity',
-          'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'isBanned', 'banReason', 'updatedAt'
+          'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'showcaseTeam', 'isBanned', 'banReason', 'updatedAt'
         ])
         && request.resource.data.username is string
         && request.resource.data.gems is int
@@ -47,9 +47,11 @@ service cloud.firestore {
         && request.resource.data.pvpRecentMatchIds.size() <= 100
         && request.resource.data.usedCodes is list
         && request.resource.data.savedState is map
-        && request.resource.data.savedState.integrityVersion == 7
+        && request.resource.data.savedState.integrityVersion in [7, 8]
         && request.resource.data.saveIntegrity is string
-        && request.resource.data.saveIntegrity == request.resource.data.savedState.integrity;
+        && request.resource.data.saveIntegrity == request.resource.data.savedState.integrity
+        && request.resource.data.showcaseTeam is list
+        && request.resource.data.showcaseTeam.size() <= 5;
     }
 
     match /users/{uid} {
@@ -68,7 +70,7 @@ service cloud.firestore {
           && validPlayerFields()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'gems', 'dust', 'pitySecret', 'pityError', 'inventory', 'weapons',
-            'pvpRating', 'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'usedCodes',
+            'pvpRating', 'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'showcaseTeam', 'usedCodes',
             'savedState', 'saveIntegrity', 'updatedAt'
           ])
           && request.resource.data.username == resource.data.username
@@ -86,7 +88,7 @@ service cloud.firestore {
         return signedIn()
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly([
-            'username', 'pvpRating', 'pvpWins', 'pvpMatches', 'updatedAt'
+            'username', 'pvpRating', 'pvpWins', 'pvpMatches', 'showcaseTeam', 'updatedAt'
           ])
           && validOwnUsername(request.resource.data.username)
           && request.resource.data.pvpRating is int
@@ -96,9 +98,12 @@ service cloud.firestore {
           && request.resource.data.pvpWins >= 0
           && request.resource.data.pvpMatches is int
           && request.resource.data.pvpMatches >= request.resource.data.pvpWins
+          && request.resource.data.showcaseTeam is list
+          && request.resource.data.showcaseTeam.size() <= 5
           && profileAfterWrite().pvpRating == request.resource.data.pvpRating
           && profileAfterWrite().pvpWins == request.resource.data.pvpWins
-          && profileAfterWrite().pvpMatches == request.resource.data.pvpMatches;
+          && profileAfterWrite().pvpMatches == request.resource.data.pvpMatches
+          && profileAfterWrite().showcaseTeam == request.resource.data.showcaseTeam;
       }
 
       allow get, list: if signedIn();

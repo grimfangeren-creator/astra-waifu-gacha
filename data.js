@@ -21,7 +21,7 @@
     ['SSR','Abyssal Dragon Queen','Crown of the Deep','Rules the abyss with a smile and a storm.','Abyss'],
     ['SSR','Solar Sovereign','Heart of the Sun','A golden flame that will never fade.','Fire']
   ];
-  const tierStats={R:[82,720,101],SR:[126,1020,108],SSR:[184,1450,116],SECRET:[238,1870,124],ERROR:[420,3300,148]};
+  const tierStats={R:[82,720,101,44],SR:[126,1020,108,66],SSR:[184,1450,116,95],SECRET:[238,1870,124,140],ERROR:[420,3300,148,220]};
   const passiveForms=[
     (n,e)=>`${n}'s opening strike carries ${e} resonance, dealing 6% bonus damage.`,
     (n,e)=>`${n} forms a ${e} ward, increasing maximum HP by 4%.`,
@@ -37,7 +37,8 @@
     baseStats:{
       atk:tierStats[rarity][0]+i*5,
       hp:tierStats[rarity][1]+i*29,
-      spd:tierStats[rarity][2]+(i%5)*2
+      spd:tierStats[rarity][2]+(i%5)*2,
+      def:tierStats[rarity][3]+i*3
     },
     awakeningPassives:passiveForms.map(make=>make(name,element))
   }));
@@ -56,7 +57,8 @@
     baseStats:{
       atk:tierStats.SECRET[0]+i*11,
       hp:tierStats.SECRET[1]+i*54,
-      spd:tierStats.SECRET[2]+(i%4)*3
+      spd:tierStats.SECRET[2]+(i%4)*3,
+      def:tierStats.SECRET[3]+i*6
     },
     awakeningPassives:passiveForms.map(make=>make(name,element))
   }));
@@ -66,7 +68,7 @@
     {name:'Shaula Scorpion',title:'Anomaly 03: Scorpion Starfall',lore:'A scorpion-forged anomaly unleashes a crimson-white energy burst that tears through the edges of reality.',element:'Glitch',image:'assets/images/error_shaula_scorpion.gif',fallbackImage:'assets/images/error_shaula_scorpion.png'}
   ].map((entry,i)=>({
     ...entry,id:`error-${i+1}`,rarity:'ERROR',color:i===0?'#00f0ff':'#ff003c',
-    baseStats:{atk:tierStats.ERROR[0]+i*55,hp:tierStats.ERROR[1]+i*420,spd:tierStats.ERROR[2]+i*8},
+    baseStats:{atk:tierStats.ERROR[0]+i*55,hp:tierStats.ERROR[1]+i*420,spd:tierStats.ERROR[2]+i*8,def:tierStats.ERROR[3]+i*22},
     awakeningPassives:passiveForms.map(make=>make(entry.name,entry.element))
   }));
   const genericWeapons=[
@@ -100,12 +102,24 @@
     {id:'corruption',name:'SYSTEM CORRUPTION',headline:'REALITY.EXE HAS STOPPED',tagline:'The archive is no longer in control.',featured:['error-1','error-2','error-3'],colors:['#00f0ff','#ff003c'],rarity:'ERROR',cost:300}
   ];
   const riftStages=[
-    {id:1,name:'Cyber Sentinel',recommendedPower:700,firstGems:500,repeatGems:36,dust:300},
-    {id:2,name:'Prism Warden',recommendedPower:1600,firstGems:900,repeatGems:60,dust:700},
-    {id:3,name:'Void Harvester',recommendedPower:4200,firstGems:1500,repeatGems:84,dust:1200},
-    {id:4,name:'Abyssal Core',recommendedPower:8500,firstGems:2200,repeatGems:108,dust:1800},
-    {id:5,name:'Corrupted Leviathan',recommendedPower:15000,firstGems:3000,repeatGems:135,dust:2500}
+    {id:1,name:'Cyber Sentinel',recommendedPower:700,firstGems:500,repeatGems:15,repeatDust:40,dust:300},
+    {id:2,name:'Prism Warden',recommendedPower:1600,firstGems:900,repeatGems:18,repeatDust:50,dust:700},
+    {id:3,name:'Void Harvester',recommendedPower:4200,firstGems:1500,repeatGems:21,repeatDust:60,dust:1200},
+    {id:4,name:'Abyssal Core',recommendedPower:8500,firstGems:2200,repeatGems:23,repeatDust:70,dust:1800},
+    {id:5,name:'Corrupted Leviathan',recommendedPower:15000,firstGems:3000,repeatGems:25,repeatDust:80,dust:2500}
   ];
+  const economy={
+    dailyClaim:{gems:600,dust:250},
+    farm:{dailyGemClaims:20,minGems:15,maxGems:25,minDust:40,maxDust:80,postCapDust:5},
+    pvp:{dailyRewardMatches:10,win:{gems:120,dust:100},loss:{gems:30,dust:40}},
+    rankRewards:[
+      {id:'silver',name:'Bạc',minRating:1100,gems:600,dust:400},
+      {id:'gold',name:'Vàng',minRating:1300,gems:1200,dust:800},
+      {id:'diamond',name:'Kim Cương',minRating:1600,gems:2400,dust:1500},
+      {id:'champion',name:'Chiến Thần',minRating:2000,gems:4500,dust:3000}
+    ],
+    characterUpgrade:{maxLevel:20,dustPerLevel:250,statBonusPerLevel:0.05}
+  };
   const pvpRules={
     elementMap:{Fire:'Pyro',Flame:'Pyro',Wind:'Anemo',Storm:'Anemo',Tech:'Electro',Time:'Electro',Metal:'Electro',Water:'Hydro',Ice:'Hydro',Aqua:'Hydro',Lunar:'Light',Radiance:'Light',Justice:'Light',Glitch:'Glitch',Corruption:'Glitch',Abyss:'Glitch',Shadow:'Glitch'},
     counters:{Pyro:'Anemo',Anemo:'Electro',Electro:'Hydro',Hydro:'Pyro',Light:'Glitch',Glitch:'Light'},
@@ -139,6 +153,7 @@
     weapons,
     duplicateShards:10,
     awakeningCosts:[10,15,20,25,30,40],
+    economy,
     pvpRules
   };
 })();

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
@@ -51,7 +51,7 @@
       <div class="resources">
         <div class="resource"><span class="resource-icon">✧</span><span id="gem-count">1,600</span><small>GEMS</small></div>
         <div class="resource dust-resource"><span class="resource-icon">✦</span><span id="dust-count">200</span><small>STARLIGHT DUST</small></div>
-        <button id="daily-claim" class="daily-claim" type="button"><b>DAILY CLAIM</b><span>+1,600 GEMS · +800 DUST</span><small id="daily-timer">READY TO CLAIM</small></button>
+        <button id="daily-claim" class="daily-claim" type="button"><b>DAILY CLAIM</b><span>+600 GEMS · +250 DUST</span><small id="daily-timer">READY TO CLAIM</small></button>
       </div>
       <button id="menu-open" class="menu-open" type="button" aria-haspopup="dialog" aria-controls="menu-modal">⚙️ MENU</button>
     </header>
@@ -161,8 +161,14 @@
               <div class="combat-stat"><span>ATK</span><b id="stat-atk"></b><i><em id="bar-atk"></em></i></div>
               <div class="combat-stat"><span>HP</span><b id="stat-hp"></b><i><em id="bar-hp"></em></i></div>
               <div class="combat-stat"><span>SPD</span><b id="stat-spd"></b><i><em id="bar-spd"></em></i></div>
+              <div class="combat-stat"><span>DEF</span><b id="stat-def"></b><i><em id="bar-def"></em></i></div>
               <div class="power-rating"><span>POWER RATING</span><b id="stat-power"></b></div>
             </div>
+            <section class="character-upgrade-panel" aria-label="Character upgrade">
+              <div><span>COMBAT UPGRADE</span><b id="character-upgrade-level">Lv.1 / 20</b></div>
+              <small>Each rank adds +5% ATK · HP · DEF</small>
+              <button id="character-upgrade" type="button" class="progress-button">UPGRADE</button>
+            </section>
             <section class="weapon-loadout" aria-label="Weapon equipment">
               <div class="weapon-loadout-heading"><span>WEAPON SLOT</span><small id="weapon-inventory-count">0 UNLOCKED</small></div>
               <div class="weapon-loadout-controls"><select id="weapon-select" aria-label="Select a weapon"><option value="">— No weapon equipped —</option></select><button id="weapon-equip" type="button" class="progress-button">EQUIP</button></div>
@@ -216,6 +222,7 @@
           <button id="raid-start" class="rift-action raid-start">RAID · 20 STAMINA</button>
         </section>
       </div>
+      <div class="farm-cap-strip"><span>DAILY REPEATABLE FARM GEM CAP</span><b id="farm-gem-cap">0/20</b><small>After 20 repeatable claims, farm grants only a small Dust amount. First-clear bonuses stay one-time.</small></div>
       <section class="world-boss-panel" aria-labelledby="world-boss-heading">
         <div class="world-boss-layout">
           <div id="world-boss-stage" class="world-boss-stage">
@@ -339,7 +346,7 @@
     <div class="pvp-panel">
       <header class="pvp-header">
         <div><span class="eyebrow">REAL-TIME · PEER-TO-PEER · 4v4</span><h2 id="pvp-title">PVP ARENA <small>TACTICAL DUEL</small></h2></div>
-        <div class="pvp-rating-box"><span>RATING</span><b id="pvp-rating">1,000</b><small id="pvp-reward-cap">5/5 DAILY WINS</small></div>
+        <div class="pvp-rating-box"><span>RATING</span><b id="pvp-rating">1,000</b><small id="pvp-reward-cap">10/10 MATCH REWARDS</small></div>
         <button id="pvp-close" class="close-button" type="button" aria-label="Close PvP Arena">×</button>
       </header>
       <section id="pvp-lobby" class="pvp-lobby">
@@ -399,15 +406,31 @@
         <div><span>RATING POINTS</span><b id="pvp-leaderboard-self-rating">1,000 RP</b></div>
         <div><span>WINS / MATCHES</span><b id="pvp-leaderboard-self-record">0 / 0</b></div>
       </section>
-      <div class="leaderboard-scroll">
-        <div class="leaderboard-row leaderboard-columns" aria-hidden="true"><span>#</span><span>PLAYER</span><span>WINS / MATCHES</span><span>RANK</span><span>RP</span></div>
-        <ol id="pvp-leaderboard-list" class="leaderboard-list"></ol>
+      <nav class="leaderboard-tabs" aria-label="Leaderboard sections">
+        <button type="button" class="active" data-leaderboard-view="ranking" aria-selected="true">🏆 TOP 20</button>
+        <button type="button" data-leaderboard-view="rewards" aria-selected="false">🎁 RANK REWARDS</button>
+      </nav>
+      <div id="pvp-leaderboard-ranking-view">
+        <div class="leaderboard-scroll">
+          <div class="leaderboard-row leaderboard-columns" aria-hidden="true"><span>#</span><span>PLAYER</span><span>WINS / MATCHES</span><span>RANK</span><span>RP</span></div>
+          <ol id="pvp-leaderboard-list" class="leaderboard-list"></ol>
+        </div>
+        <p id="pvp-leaderboard-status" class="leaderboard-status" role="status">Sign in to load the leaderboard.</p>
       </div>
-      <p id="pvp-leaderboard-status" class="leaderboard-status" role="status">Sign in to load the leaderboard.</p>
+      <section id="pvp-rank-rewards-view" class="rank-rewards-view hidden" aria-label="Rank milestone rewards">
+        <p>One-time rewards for reaching each ranked tier. Claims sync to your cloud account.</p>
+        <div id="pvp-rank-reward-list" class="rank-reward-list"></div>
+      </section>
+    </section>
+  </div>
+  <div id="showcase-team-modal" class="modal showcase-team-modal hidden" role="dialog" aria-modal="true" aria-labelledby="showcase-team-title">
+    <section class="showcase-team-panel">
+      <header class="leaderboard-header"><div><span class="eyebrow">PUBLIC PLAYER DOSSIER</span><h2 id="showcase-team-title">SHOWCASE TEAM</h2></div><button class="close-button" data-close="showcase-team-modal" type="button" aria-label="Close team dossier">×</button></header>
+      <div id="showcase-team-list" class="showcase-team-list"></div>
     </section>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="data.js?v=8"></script>
+  <script src="data.js?v=9"></script>
   <script src="artGenerator.js?v=2"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
   <script type="module">
@@ -424,6 +447,6 @@
     }
     window.dispatchEvent(new Event('astra-firebase-ready'));
   </script>
-  <script src="game.js?v=21"></script>
+  <script src="game.js?v=22"></script>
 </body>
 </html>

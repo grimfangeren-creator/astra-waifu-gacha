@@ -462,3 +462,45 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   body:before,.summon-art:before,.summon-art:after,.summon-area.error-banner-active .summon-art:after{animation:none}
   .dock-action,.banner-tab,.pull-button{transition:none}
 }
+.archive-level-badge{position:absolute;z-index:3;top:8px;left:8px;padding:4px 6px;border:1px solid #b996ed66;border-radius:3px;background:#100e18dd;color:#e8d7ff;font:8px var(--mono);letter-spacing:.4px}
+.farm-cap-strip{display:flex;align-items:center;gap:12px;margin:12px 0;padding:10px 13px;border:1px solid #f0c56630;border-radius:5px;background:linear-gradient(100deg,#e7b6470e,#171722aa);color:#c6bb9d;font:8px var(--mono);letter-spacing:.7px}
+.farm-cap-strip>b{color:#ffe49a;font-size:12px}
+.farm-cap-strip>b.cap-reached{color:#ff8292;text-shadow:0 0 12px #ff536355}
+.farm-cap-strip>small{margin-left:auto;color:#948da0;font-size:7px;letter-spacing:.2px}
+.character-upgrade-panel{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin-top:12px;padding:11px;border:1px solid #a87bef42;border-radius:5px;background:linear-gradient(110deg,#8b55cb1b,#171723bb)}
+.character-upgrade-panel>div{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#cab6e7;font:8px var(--mono);letter-spacing:.7px}
+.character-upgrade-panel>div>b{color:#f3e7ff;font-size:10px}
+.character-upgrade-panel>small{align-self:center;color:#a49bb2;font:7px var(--mono)}
+.character-upgrade-panel>.progress-button{grid-row:1 / span 2;grid-column:2;min-width:145px;padding:0 8px}
+.leaderboard-tabs{display:flex;gap:7px;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #ffffff12}
+.leaderboard-tabs button{min-height:34px;padding:7px 12px;border:1px solid #ffffff1a;border-radius:4px;background:#11121c;color:#aaa5b7;font:8px var(--mono);letter-spacing:.5px}
+.leaderboard-tabs button.active{border-color:#e8c67380;background:#c4952a1c;color:#ffe9ac}
+.leaderboard-player-open{max-width:100%;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}
+.leaderboard-player-open:not(:disabled):hover{text-decoration:underline;text-decoration-color:#f0d48b}
+.leaderboard-player-open:disabled{opacity:.55;cursor:default}
+.rank-rewards-view>p{margin:0 0 12px;color:#aaa1b0;font-size:10px;line-height:1.55}
+.rank-reward-list{display:grid;gap:8px}
+.rank-reward-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid #ffffff14;border-radius:5px;background:#ffffff06}
+.rank-reward-row>div{display:grid;gap:5px}
+.rank-reward-row>div>b{color:#e8e1d3;font-size:11px}
+.rank-reward-row>div>small{color:#aaa0ac;font:8px var(--mono)}
+.rank-reward-row>.pvp-action{min-width:90px;min-height:34px;padding:6px 10px}
+.rank-reward-row.eligible{border-color:#e9c66c66;background:linear-gradient(95deg,#d2aa421b,#ffffff05)}
+.rank-reward-row.eligible>div>b{color:#ffe5a0}
+.rank-reward-row.claimed{opacity:.62}
+.showcase-team-modal{z-index:19}
+.showcase-team-panel{width:min(720px,94vw);max-height:86vh;overflow:auto;padding:clamp(16px,3vw,26px);border:1px solid #b996ed55;border-radius:12px;background:radial-gradient(ellipse at 50% 0,#a57aff16,transparent 54%),linear-gradient(145deg,#191b2d,#0b0c16);box-shadow:0 30px 100px #000b}
+.showcase-team-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:11px;margin-top:16px}
+.showcase-team-card{min-width:0;overflow:hidden;border:1px solid color-mix(in srgb,var(--rarity),transparent 40%);border-radius:6px;background:#11121c;box-shadow:inset 0 0 20px color-mix(in srgb,var(--rarity),transparent 92%)}
+.showcase-team-card>img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.showcase-team-card>b,.showcase-team-card>small{display:block;overflow:hidden;padding:0 8px;text-overflow:ellipsis;white-space:nowrap}
+.showcase-team-card>b{padding-top:8px;color:#f1eafa;font-size:10px}
+.showcase-team-card>small{padding-top:4px;padding-bottom:9px;color:var(--rarity);font:7px var(--mono)}
+@media(max-width:600px){
+  .farm-cap-strip{flex-wrap:wrap;gap:7px;padding:9px}
+  .farm-cap-strip>small{flex-basis:100%;margin-left:0;line-height:1.4}
+  .character-upgrade-panel>.progress-button{min-width:108px}
+  .leaderboard-tabs button{flex:1;padding:7px 5px;font-size:7px}
+  .showcase-team-panel{width:100%;max-height:calc(100dvh - 16px);padding:14px}
+  .showcase-team-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+}

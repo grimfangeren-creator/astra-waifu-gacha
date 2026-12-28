@@ -1,17 +1,17 @@
 (() => {
   'use strict';
-  const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules}=window.GACHA_DATA;
+  const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules,economy}=window.GACHA_DATA;
   const byRarity=Object.fromEntries(['R','SR','SSR','SECRET','ERROR'].map(r=>[r,characters.filter(c=>c.rarity===r)]));
   const worldBossCharacters=characters.filter(character=>['SSR','SECRET','ERROR'].includes(character.rarity));
   const SAVE_KEY='waifu_gacha_s1_verified',CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
-  const PVP_BAN_MS=15000,PVP_TURN_MS=20000,PVP_DAILY_WIN_CAP=5;
+  const PVP_BAN_MS=15000,PVP_TURN_MS=20000;
   const INTEGRITY_DOMAIN_SEED='astra:s1:archive-integrity:7:9f3b7c2d';
   const CLOUD_OWNER_KEY=`${SAVE_KEY}:owner`;
-  const defaults={gems:1600,dust:200,pity:0,errorPity:0,bannerId:banners[0].id,collection:{},progression:{},dailyClaimDate:'',expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:MAX_STAMINA,staminaUpdatedAt:Date.now(),staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',playerId:'',unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',creatorBadge:false,forceNextRarity:'',pvpRating:1000,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatchIds:[],redeemedGiftcodes:[]};
+  const defaults={gems:1600,dust:200,pity:0,errorPity:0,bannerId:banners[0].id,collection:{},progression:{},dailyClaimDate:'',farmGemClaimDate:'',farmGemClaims:0,expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:MAX_STAMINA,staminaUpdatedAt:Date.now(),staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',playerId:'',unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',creatorBadge:false,forceNextRarity:'',pvpRating:1000,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatches:0,pvpRewardedMatchIds:[],rankRewardsClaimed:[],redeemedGiftcodes:[]};
   let integrityViolation=false;
   let adminAuthenticated=false,logoTapTimes=[];
   let securityLocked=false,securityConsoleProbeActive=false,securityLockStartedAt=0,securityLockdownTimer=0,securityBaseWidthDelta=0,securityBaseHeightDelta=0;
-  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
+  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],leaderboardProfiles=new Map(),accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
   try{localSaveExistedAtBoot=!!localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not inspect local save availability:',error)}
   const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
   const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
@@ -70,7 +70,12 @@
   function checksumForV4(value){const collection=Object.entries(value.collection&&typeof value.collection==='object'?value.collection:{}).sort(([a],[b])=>a.localeCompare(b)),unlocked=[...new Set(Array.isArray(value.unlockedWeapons)?value.unlockedWeapons.filter(id=>typeof id==='string'):[])].sort(),equipped=Object.entries(value.equippedWeapons&&typeof value.equippedWeapons==='object'?value.equippedWeapons:{}).sort(([a],[b])=>a.localeCompare(b)),boss=[value.worldBossId||'',value.worldBossRefreshAt||0,value.worldBossCooldownUntil||0,value.worldBossBattleUntil||0,value.worldBossBattleToken||''],admin=[value.stamina,value.staminaUpdatedAt,value.creatorBadge===true,value.forceNextRarity||''],pvp=[value.pvpRating,value.pvpRewardDate||'',value.pvpRewardedWins,Array.isArray(value.pvpRewardedMatchIds)?value.pvpRewardedMatchIds:[]];return fnv1a(JSON.stringify([4,checksumCore(value),collection,unlocked,equipped,boss,admin,pvp]))}
   function checksumForV5(value){const codes=[...new Set(Array.isArray(value.redeemedGiftcodes)?value.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()):[])].sort();return fnv1a(JSON.stringify([5,checksumForV4(value),codes]))}
   function checksumForV6(value){const duplicates=Object.entries(value.weaponDuplicates&&typeof value.weaponDuplicates==='object'?value.weaponDuplicates:{}).sort(([a],[b])=>a.localeCompare(b)),refinements=Object.entries(value.weaponRefinements&&typeof value.weaponRefinements==='object'?value.weaponRefinements:{}).sort(([a],[b])=>a.localeCompare(b)),refill=[value.staminaRefillDate||'',value.staminaRefillCount||0];return fnv1a(JSON.stringify([6,checksumForV5(value),refill,duplicates,refinements]))}
-  function checksumFor(value){return fnv1a(`${INTEGRITY_DOMAIN_SEED}:${JSON.stringify([7,checksumForV6(value)])}`)}
+  function checksumForV7(value){return fnv1a(`${INTEGRITY_DOMAIN_SEED}:${JSON.stringify([7,checksumForV6(value)])}`)}
+  function checksumFor(value){
+    const upgrades=Object.entries(value.progression&&typeof value.progression==='object'?value.progression:{}).map(([id,p])=>[id,p&&Number.isFinite(p.upgradeLevel)?p.upgradeLevel:1]).sort(([a],[b])=>a.localeCompare(b));
+    const economyState=[value.dailyClaimDate||'',value.farmGemClaimDate||'',value.farmGemClaims||0,value.pvpRewardDate||'',value.pvpRewardedWins||0,value.pvpRewardedMatches||0,Array.isArray(value.pvpRewardedMatchIds)?value.pvpRewardedMatchIds:[],Array.isArray(value.rankRewardsClaimed)?value.rankRewardsClaimed:[],[...new Set(Array.isArray(value.clearedRaidStages)?value.clearedRaidStages:[])].sort((a,b)=>a-b),Array.isArray(value.expeditionSlots)?value.expeditionSlots:[],value.expeditionLastClaimAt||0];
+    return fnv1a(`astra:s1:archive-integrity:8:4ce12a9b:${JSON.stringify([8,checksumForV7(value),upgrades,economyState])}`)
+  }
   function lockdownForDevTools(){if(securityLocked||adminAuthenticated)return;securityLocked=true;securityLockStartedAt=performance.now();document.body.classList.add('security-locked');const overlay=$('#security-lockdown');overlay.classList.remove('hidden');overlay.setAttribute('aria-hidden','false')}
   function resumeAfterDevTools(){if(!securityLocked)return;const pausedFor=performance.now()-securityLockStartedAt;securityLocked=false;securityConsoleProbeActive=false;if(phase==='cutscene')cutsceneStarted+=pausedFor;if(raidBattle)raidBattle.startedAt+=pausedFor;if(worldBossBattle)worldBossBattle.startedAt+=pausedFor;if(pvpArena.match&&pvpArena.match.phase!=='finished'){pvpArena.match.turnDeadline+=pausedFor;if(pvpArena.role==='host'||pvpArena.role==='practice')pvpBroadcastMatch()}document.body.classList.remove('security-locked','security-admin-login');const overlay=$('#security-lockdown');overlay.classList.add('hidden');overlay.setAttribute('aria-hidden','true')}
   function securityDimensionsShowDevTools(){if(adminAuthenticated||document.hidden||navigator.maxTouchPoints>0||window.innerWidth<=1024)return false;const touch=window.matchMedia('(pointer: coarse)').matches&&(innerWidth<1100||innerHeight<800),mobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);if(touch||mobile||window.visualViewport&&Math.abs(window.visualViewport.scale-1)>.08)return false;return outerWidth-innerWidth-securityBaseWidthDelta>160||outerHeight-innerHeight-securityBaseHeightDelta>160}
@@ -104,7 +109,8 @@
     const validV4=value.integrityVersion===4&&!Object.prototype.hasOwnProperty.call(value,'redeemedGiftcodes')&&value.integrity===checksumForV4(value);
     const validV5=value.integrityVersion===5&&value.integrity===checksumForV5(value);
     const validV6=value.integrityVersion===6&&value.integrity===checksumForV6(value);
-    return value.integrityVersion===7&&value.integrity===checksumFor(value)||validV6||validV5||validV4||validV3||validV2||legacy
+    const validV7=value.integrityVersion===7&&value.integrity===checksumForV7(value);
+    return value.integrityVersion===8&&value.integrity===checksumFor(value)||validV7||validV6||validV5||validV4||validV3||validV2||legacy
   }
   function freshState(){return {...defaults,collection:{},progression:{},expeditionSlots:['','',''],clearedRaidStages:[],unlockedWeapons:[],equippedWeapons:{},staminaUpdatedAt:Date.now(),playerId:`PID-${createPlayerId()}`,worldBossId:randomWorldBossId(),worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS}}
   function loadState(){
@@ -119,7 +125,7 @@
       if(v.collection&&typeof v.collection==='object')for(const [id,count] of Object.entries(v.collection))if(Number.isFinite(count)&&count>0)collection[id]=Math.floor(count);
       if(v.progression&&typeof v.progression==='object')for(const [id,p] of Object.entries(v.progression)){
         if(!p||typeof p!=='object')continue;
-        progression[id]={level:Number.isFinite(p.level)?Math.max(1,Math.min(100,Math.floor(p.level))):1,awakening:Number.isFinite(p.awakening)?Math.max(0,Math.min(6,Math.floor(p.awakening))):0,shards:Number.isFinite(p.shards)?Math.max(0,Math.floor(p.shards)):0}
+        progression[id]={level:Number.isFinite(p.level)?Math.max(1,Math.min(100,Math.floor(p.level))):1,upgradeLevel:Number.isFinite(p.upgradeLevel)?Math.max(1,Math.min(economy.characterUpgrade.maxLevel,Math.floor(p.upgradeLevel))):1,awakening:Number.isFinite(p.awakening)?Math.max(0,Math.min(6,Math.floor(p.awakening))):0,shards:Number.isFinite(p.shards)?Math.max(0,Math.floor(p.shards)):0}
       }
       const expeditionSlots=Array.isArray(v.expeditionSlots)?v.expeditionSlots.slice(0,3).map(id=>collection[id]&&characters.some(c=>c.id===id)?id:''):[];
       while(expeditionSlots.length<3)expeditionSlots.push('');
@@ -139,6 +145,8 @@
         errorPity:Number.isFinite(v.errorPity)?Math.max(0,Math.min(ERROR_PITY_LIMIT,v.errorPity)):0,
         bannerId:['chrono','sovereign','serpent','chrono-eclipse','sovereigns-trial','serpent-wind'].includes(savedBannerId)?'celestial':banners.some(b=>b.id===savedBannerId)?savedBannerId:defaults.bannerId,
         collection,progression,dailyClaimDate:typeof v.dailyClaimDate==='string'?v.dailyClaimDate:'',
+        farmGemClaimDate:typeof v.farmGemClaimDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.farmGemClaimDate)?v.farmGemClaimDate:'',
+        farmGemClaims:Number.isFinite(v.farmGemClaims)?Math.max(0,Math.min(economy.farm.dailyGemClaims,Math.floor(v.farmGemClaims))):0,
         expeditionSlots,expeditionLastClaimAt:Number.isFinite(v.expeditionLastClaimAt)&&v.expeditionLastClaimAt>0?v.expeditionLastClaimAt:0,
         stamina:Number.isFinite(v.stamina)?Math.max(0,Math.min(MAX_STAMINA,Math.floor(v.stamina))):MAX_STAMINA,
         staminaUpdatedAt:Number.isFinite(v.staminaUpdatedAt)?v.staminaUpdatedAt:Date.now(),
@@ -157,13 +165,15 @@
         forceNextRarity:v.forceNextRarity==='SECRET'||v.forceNextRarity==='ERROR'?v.forceNextRarity:'',
         pvpRating:Number.isFinite(v.pvpRating)?Math.max(0,Math.min(100000,Math.floor(v.pvpRating))):defaults.pvpRating,
         pvpRewardDate:typeof v.pvpRewardDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.pvpRewardDate)?v.pvpRewardDate:'',
-        pvpRewardedWins:Number.isFinite(v.pvpRewardedWins)?Math.max(0,Math.min(5,Math.floor(v.pvpRewardedWins))):0,
+        pvpRewardedWins:Number.isFinite(v.pvpRewardedWins)?Math.max(0,Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedWins))):0,
+        pvpRewardedMatches:Number.isFinite(v.pvpRewardedMatches)?Math.max(0,Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedMatches))):Math.max(Number.isFinite(v.pvpRewardedWins)?Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedWins)):0,Array.isArray(v.pvpRewardedMatchIds)?Math.min(economy.pvp.dailyRewardMatches,new Set(v.pvpRewardedMatchIds.filter(id=>typeof id==='string')).size):0),
         pvpRewardedMatchIds:Array.isArray(v.pvpRewardedMatchIds)?[...new Set(v.pvpRewardedMatchIds.filter(id=>typeof id==='string'))].slice(-50):[],
+        rankRewardsClaimed:Array.isArray(v.rankRewardsClaimed)?[...new Set(v.rankRewardsClaimed.filter(id=>economy.rankRewards.some(reward=>reward.id===id)))]:[],
         redeemedGiftcodes:Array.isArray(v.redeemedGiftcodes)?[...new Set(v.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()))]:[]
       }
     }catch(error){console.warn('Could not parse saved game state:',error);integrityViolation=true;return freshState()}
   }
-  function save(){try{const payload={...state,integrityVersion:7,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload));if(cloudUser&&!cloudSyncing)scheduleCloudSave(payload)}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
+  function save(){try{const payload={...state,integrityVersion:8,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload));if(cloudUser&&!cloudSyncing)scheduleCloudSave(payload)}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
   function accountStatus(message,isError=false){const status=$('#account-status');status.textContent=message;status.classList.toggle('error',isError)}
   function cloudErrorMessage(error){return error&&typeof error.message==='string'?error.message.replace(/^Firebase:\s*/,'').slice(0,220):'Cloud service request failed.'}
   function cloudProfileFields(payload,username,includeModeration=false){
@@ -182,6 +192,7 @@
       },
       pvpRating:payload.pvpRating,
       usedCodes:payload.redeemedGiftcodes,
+      showcaseTeam:buildShowcaseTeam(payload),
       savedState:payload,
       saveIntegrity:payload.integrity,
       updatedAt:cloudSdk.serverTimestamp()
@@ -220,7 +231,7 @@
     overlay.setAttribute('aria-hidden',String(!accountSuspended));
     $('#account-ban-reason').textContent=accountSuspended?`ACCOUNT SUSPENDED // ${reason}`:'';
   }
-  function cloudPayload(){return {...state,integrityVersion:7,integrity:checksumFor(state)}}
+  function cloudPayload(){return {...state,integrityVersion:8,integrity:checksumFor(state)}}
   function localSaveCanMigrate(uid){
     if(!localSaveExistedAtBoot)return false;
     try{return hasValidIntegrity(JSON.parse(localStorage.getItem(SAVE_KEY)||'null'))&&(!localStorage.getItem(CLOUD_OWNER_KEY)||localStorage.getItem(CLOUD_OWNER_KEY)===uid)}
@@ -262,6 +273,7 @@
     }catch(error){
       throw error
     }finally{cloudSyncing=false}
+    if(cloudUser&&!accountSuspended)syncPvpLeaderboard().catch(error=>{console.error('Could not refresh the public showcase team:',error)})
   }
   function applyCloudSave(payload,uid){
     if(!hasValidIntegrity(payload))throw new Error('Cloud save integrity verification failed.');
@@ -390,7 +402,7 @@
   }
   function exportSaveTransfer(){
     syncStateFromStorage();
-    const payload={...state,integrityVersion:7,integrity:checksumFor(state)};
+    const payload={...state,integrityVersion:8,integrity:checksumFor(state)};
     $('#save-export-code').value=saveToBase64(payload);
     $('#save-transfer-status').textContent='Save exported with its verified integrity checksum.'
   }
@@ -420,23 +432,34 @@
   }
   function syncStateFromStorage(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const latest=loadState();state=latest;if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}return true}catch(error){console.warn('Could not synchronize saved game state:',error);return false}}
   function showIntegrityWarning(){$('#integrity-warning').textContent='SYSTEM INTEGRITY VIOLATION: TAMPERED SAVE RESET';$('#integrity-warning').classList.remove('hidden')}
-  function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;$('#secret-pity-fill').style.transform=`scaleX(${Math.min(1,state.pity/pityLimit)})`;$('#error-pity-fill').style.transform=`scaleX(${Math.min(1,state.errorPity/ERROR_PITY_LIMIT)})`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
+  function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;$('#secret-pity-fill').style.transform=`scaleX(${Math.min(1,state.pity/pityLimit)})`;$('#error-pity-fill').style.transform=`scaleX(${Math.min(1,state.errorPity/ERROR_PITY_LIMIT)})`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();renderFarmGemCap();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
   function renderAll(){
     renderBanner();renderBannerRateDetails();renderResources();renderPvpRating();
     if(!$('#archive-modal').classList.contains('hidden'))renderArchive();
     if(!$('#rift-modal').classList.contains('hidden'))renderFarm();
     if(!$('#pvp-modal').classList.contains('hidden'))pvpRenderRoster();
+    if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf();
     if(!$('#admin-console-modal').classList.contains('hidden')&&adminAuthenticated)renderAdminConsole()
   }
   function utcDay(){return new Date().toISOString().slice(0,10)}
   function renderDailyClaim(){const button=$('#daily-claim'),claimed=state.dailyClaimDate===utcDay(),remaining=new Date();remaining.setUTCHours(24,0,0,0);const seconds=Math.max(0,Math.ceil((remaining.getTime()-Date.now())/1000)),hours=String(Math.floor(seconds/3600)).padStart(2,'0'),minutes=String(Math.floor(seconds%3600/60)).padStart(2,'0');button.disabled=claimed;button.classList.toggle('claimed',claimed);button.querySelector('b').textContent=claimed?'CLAIMED':'DAILY CLAIM';button.querySelector('small').textContent=claimed?`RESET IN ${hours}H ${minutes}M`:'READY TO CLAIM'}
   function weaponById(id){return weapons.find(weapon=>weapon.id===id)||null}
-  function equippedWeapon(characterId){return weaponById(state.equippedWeapons[characterId])}
-  function signatureBonus(weapon){const rank=weapon?Math.max(1,Math.min(5,state.weaponRefinements[weapon.id]||1)):1;return .35+(rank-1)*.0625}
-  function characterStats(character){const progression=progressionFor(character.id),levelMultiplier=1+(progression.level-1)*.025,awakeningMultiplier=1+progression.awakening*.15,weapon=equippedWeapon(character.id),atk=Math.floor(character.baseStats.atk*levelMultiplier*awakeningMultiplier)+(weapon?weapon.atk:0),hp=Math.floor(character.baseStats.hp*levelMultiplier*awakeningMultiplier)+(weapon?weapon.hp:0),spd=Math.floor(character.baseStats.spd*levelMultiplier*awakeningMultiplier),signature=!!(weapon&&weapon.signature&&weapon.characterId===character.id),signaturePowerBonus=signature?signatureBonus(weapon):0;return {atk,hp,spd,power:Math.floor((atk+hp+spd)*(1+signaturePowerBonus)),awakening:progression.awakening,weapon,signature,signaturePowerBonus}}
+  function equippedWeapon(characterId,source=state){return weaponById(source.equippedWeapons&&source.equippedWeapons[characterId])}
+  function signatureBonus(weapon,source=state){const rank=weapon?Math.max(1,Math.min(5,source.weaponRefinements&&source.weaponRefinements[weapon.id]||1)):1;return .35+(rank-1)*.0625}
+  function characterStats(character,source=state){const progression=progressionFor(character.id,source),levelMultiplier=1+(progression.level-1)*.025,upgradeMultiplier=1+(progression.upgradeLevel-1)*economy.characterUpgrade.statBonusPerLevel,awakeningMultiplier=1+progression.awakening*.15,weapon=equippedWeapon(character.id,source),atk=Math.floor(character.baseStats.atk*levelMultiplier*upgradeMultiplier*awakeningMultiplier)+(weapon?weapon.atk:0),hp=Math.floor(character.baseStats.hp*levelMultiplier*upgradeMultiplier*awakeningMultiplier)+(weapon?weapon.hp:0),spd=Math.floor(character.baseStats.spd*levelMultiplier*upgradeMultiplier*awakeningMultiplier),def=Math.floor((character.baseStats.def||0)*levelMultiplier*upgradeMultiplier*awakeningMultiplier),signature=!!(weapon&&weapon.signature&&weapon.characterId===character.id),signaturePowerBonus=signature?signatureBonus(weapon,source):0;return {atk,hp,spd,def,power:Math.floor((atk+hp+spd+def)*(1+signaturePowerBonus)),awakening:progression.awakening,upgradeLevel:progression.upgradeLevel,weapon,signature,signaturePowerBonus}}
+  function buildShowcaseTeam(source=state){return characters.filter(character=>source.collection&&source.collection[character.id]).sort((a,b)=>characterStats(b,source).power-characterStats(a,source).power).slice(0,5).map(character=>({id:character.id,name:character.name,rarity:character.rarity,level:progressionFor(character.id,source).upgradeLevel,image:character.image}))}
   function ownedCharacters(){return characters.filter(character=>state.collection[character.id])}
   function expeditionTeam(){return state.expeditionSlots.map(id=>characters.find(character=>character.id===id)).filter(Boolean)}
-  function expeditionReward(team,cycles){if(!team.length||cycles<1)return {gems:0,dust:0};const power=team.reduce((total,character)=>total+characterStats(character).power,0),gemsPerCycle=Math.floor(Math.sqrt(power)*.15),dustPerCycle=Math.floor(Math.sqrt(power)*.75+team.length*2);return {gems:gemsPerCycle*cycles,dust:dustPerCycle*cycles}}
+  function farmGemClaimsToday(){return state.farmGemClaimDate===utcDay()?state.farmGemClaims:0}
+  function renderFarmGemCap(){const count=farmGemClaimsToday();$('#farm-gem-cap').textContent=`${count}/${economy.farm.dailyGemClaims}`;$('#farm-gem-cap').classList.toggle('cap-reached',count>=economy.farm.dailyGemClaims)}
+  function applyFarmReward(gems,dust,firstClear=false){
+    if(firstClear)return {gems,dust,capReached:false};
+    if(state.farmGemClaimDate!==utcDay()){state.farmGemClaimDate=utcDay();state.farmGemClaims=0}
+    if(state.farmGemClaims>=economy.farm.dailyGemClaims)return {gems:0,dust:Math.min(dust,economy.farm.postCapDust),capReached:true};
+    state.farmGemClaims++;
+    return {gems:Math.max(economy.farm.minGems,Math.min(economy.farm.maxGems,gems)),dust:Math.max(economy.farm.minDust,Math.min(economy.farm.maxDust,dust)),capReached:false}
+  }
+  function expeditionReward(team,cycles){if(!team.length||cycles<1)return {gems:0,dust:0};const power=team.reduce((total,character)=>total+characterStats(character).power,0),rawGems=Math.floor(Math.sqrt(power)*.15*cycles),rawDust=Math.floor((Math.sqrt(power)*.75+team.length*2)*cycles);if(farmGemClaimsToday()>=economy.farm.dailyGemClaims)return {gems:0,dust:economy.farm.postCapDust};return {gems:Math.max(economy.farm.minGems,Math.min(economy.farm.maxGems,rawGems)),dust:Math.max(economy.farm.minDust,Math.min(economy.farm.maxDust,rawDust))}}
   function updateStamina(now=Date.now()){if(state.stamina>=MAX_STAMINA){state.stamina=MAX_STAMINA;state.staminaUpdatedAt=now;return}const elapsed=Math.max(0,now-state.staminaUpdatedAt),recovered=Math.floor(elapsed/STAMINA_REGEN_MS);if(recovered){state.stamina=Math.min(MAX_STAMINA,state.stamina+recovered);state.staminaUpdatedAt+=recovered*STAMINA_REGEN_MS;if(state.stamina===MAX_STAMINA)state.staminaUpdatedAt=now;save()}}
   function autoSquad(){return ownedCharacters().sort((a,b)=>characterStats(b).power-characterStats(a).power).slice(0,4)}
   function unlockedStage(stageId){return stageId===1||state.clearedRaidStages.includes(stageId-1)}
@@ -444,18 +467,18 @@
   function renderRaidStages(){const container=$('#raid-stage-list');container.replaceChildren();riftStages.forEach(stage=>{const button=document.createElement('button'),cleared=state.clearedRaidStages.includes(stage.id),locked=!unlockedStage(stage.id);button.type='button';button.className='raid-stage'+(stage.id===selectedRaidStage?' active':'')+(cleared?' cleared':'');button.dataset.stage=String(stage.id);button.disabled=locked;button.innerHTML=`<span>STAGE ${stage.id}</span><b>${escapeHtml(stage.name)}</b><small>${cleared?'CLEARED · REPEAT':locked?'LOCKED':`${stage.recommendedPower.toLocaleString()} POWER`}</small>`;container.append(button)})}
   function renderRaidSquad(){const team=autoSquad(),power=team.reduce((total,character)=>total+characterStats(character).power,0),stage=riftStages.find(item=>item.id===selectedRaidStage);$('#raid-squad-power').textContent=power.toLocaleString();$('#raid-power-note').textContent=team.length?`${team.length} / 4 deployed`:'Summon a Waifu to deploy';$('#raid-stage-name').textContent=`Stage ${stage.id}: ${stage.name}`;$('#raid-recommended').textContent=stage.recommendedPower.toLocaleString();$('#raid-battle-squad').replaceChildren();team.forEach((character,index)=>{const unit=document.createElement('div'),image=document.createElement('img');unit.className='raid-unit';unit.style.setProperty('--unit-index',String(index));setCharacterImage(image,character);image.alt=character.name;unit.title=`${character.name} · ${characterStats(character).power.toLocaleString()} power`;unit.append(image);$('#raid-battle-squad').append(unit)});return {team,power,stage}}
   function updateExpeditionStatus(now=Date.now()){const team=expeditionTeam(),elapsed=state.expeditionLastClaimAt?Math.max(0,Math.min(EXPEDITION_MAX_MS,now-state.expeditionLastClaimAt)):0,cycles=Math.min(EXPEDITION_MAX_MS/EXPEDITION_CYCLE_MS,Math.floor(elapsed/EXPEDITION_CYCLE_MS)),left=cycles?0:Math.max(0,EXPEDITION_CYCLE_MS-elapsed),reward=expeditionReward(team,Math.max(1,cycles)),status=$('#expedition-status');if(!team.length){status.textContent='Assign at least one owned character to begin.';$('#expedition-estimate').textContent='';$('#expedition-claim').disabled=true;return}if(!state.expeditionLastClaimAt){status.textContent=`${team.length} character${team.length===1?'':'s'} assigned · deploy to start your first 30-second cycle.`;$('#expedition-estimate').textContent='';$('#expedition-claim').disabled=true;return}status.textContent=cycles>=EXPEDITION_MAX_MS/EXPEDITION_CYCLE_MS?'2-hour storage cap reached · progress paused until claim.':cycles?`${cycles} cycle${cycles===1?'':'s'} ready to claim · team locked until claim or forfeit.`:`Next reward cycle in ${Math.ceil(left/1000)}s`;$('#expedition-estimate').textContent=cycles?`Available: +${reward.gems.toLocaleString()} Gems · +${reward.dust.toLocaleString()} Dust`:`Per cycle: +${reward.gems.toLocaleString()} Gems · +${reward.dust.toLocaleString()} Dust`;$('#expedition-claim').disabled=cycles<1}
-  function renderFarm(){updateStamina();renderExpeditionSlots();renderRaidStages();renderRaidSquad();renderWorldBoss();updateFarmTimers()}
-  function updateFarmTimers(){const now=Date.now();renderDailyClaim();updateStamina(now);$('#raid-stamina').textContent=`${state.stamina} / ${MAX_STAMINA}`;$('#stamina-timer').textContent=state.stamina>=MAX_STAMINA?'READY':`+1 IN ${Math.ceil((STAMINA_REGEN_MS-(now-state.staminaUpdatedAt))/1000)}s`;renderStaminaRefill();updateExpeditionStatus(now);updateWorldBossStatus(now);const team=autoSquad(),power=team.reduce((total,character)=>total+characterStats(character).power,0),stage=riftStages.find(item=>item.id===selectedRaidStage),stageLocked=!unlockedStage(stage.id);$('#raid-squad-power').textContent=power.toLocaleString();$('#raid-power-note').textContent=team.length?`${team.length} / 4 deployed`:'Summon a Waifu to deploy';$('#raid-start').disabled=!!raidBattle||!team.length||state.stamina<RAID_STAMINA_COST||stageLocked;$('#raid-start').textContent=raidBattle?'BATTLE IN PROGRESS':`RAID · ${RAID_STAMINA_COST} STAMINA`;if(raidBattle)return;if(raidResultMessage){$('#raid-battle-status').textContent=raidResultMessage;return}if(!team.length)$('#raid-battle-status').textContent='Summon a Waifu before entering the Rift.';else if(stageLocked)$('#raid-battle-status').textContent='Clear the previous stage to unlock this encounter.';else if(power<stage.recommendedPower)$('#raid-battle-status').textContent='Power is below recommendation; victory is not guaranteed.'}
-  function claimDaily(){syncStateFromStorage();if(state.dailyClaimDate===utcDay())return;state.dailyClaimDate=utcDay();state.gems+=1600;state.dust+=800;save();renderResources();showToast('Daily claim: +1,600 Gems and +800 Starlight Dust.');playTone(720,.18,'triangle',.04,1120)}
+  function renderFarm(){updateStamina();renderFarmGemCap();renderExpeditionSlots();renderRaidStages();renderRaidSquad();renderWorldBoss();updateFarmTimers()}
+  function updateFarmTimers(){const now=Date.now();renderDailyClaim();renderFarmGemCap();updateStamina(now);$('#raid-stamina').textContent=`${state.stamina} / ${MAX_STAMINA}`;$('#stamina-timer').textContent=state.stamina>=MAX_STAMINA?'READY':`+1 IN ${Math.ceil((STAMINA_REGEN_MS-(now-state.staminaUpdatedAt))/1000)}s`;renderStaminaRefill();updateExpeditionStatus(now);updateWorldBossStatus(now);const team=autoSquad(),power=team.reduce((total,character)=>total+characterStats(character).power,0),stage=riftStages.find(item=>item.id===selectedRaidStage),stageLocked=!unlockedStage(stage.id);$('#raid-squad-power').textContent=power.toLocaleString();$('#raid-power-note').textContent=team.length?`${team.length} / 4 deployed`:'Summon a Waifu to deploy';$('#raid-start').disabled=!!raidBattle||!team.length||state.stamina<RAID_STAMINA_COST||stageLocked;$('#raid-start').textContent=raidBattle?'BATTLE IN PROGRESS':`RAID · ${RAID_STAMINA_COST} STAMINA`;if(raidBattle)return;if(raidResultMessage){$('#raid-battle-status').textContent=raidResultMessage;return}if(!team.length)$('#raid-battle-status').textContent='Summon a Waifu before entering the Rift.';else if(stageLocked)$('#raid-battle-status').textContent='Clear the previous stage to unlock this encounter.';else if(power<stage.recommendedPower)$('#raid-battle-status').textContent='Power is below recommendation; victory is not guaranteed.';else $('#raid-battle-status').textContent='Squad ready. Deploy when you are prepared.'}
+  function claimDaily(){syncStateFromStorage();if(state.dailyClaimDate===utcDay())return;state.dailyClaimDate=utcDay();state.gems+=economy.dailyClaim.gems;state.dust+=economy.dailyClaim.dust;save();renderResources();showToast(`Daily claim: +${economy.dailyClaim.gems.toLocaleString()} Gems and +${economy.dailyClaim.dust.toLocaleString()} Starlight Dust.`);playTone(720,.18,'triangle',.04,1120)}
   function renderStaminaRefill(){const today=utcDay(),count=state.staminaRefillDate===today?state.staminaRefillCount:0,cost=[50,100,200][Math.min(count,2)],button=$('#stamina-refill');button.textContent=`REFILL +50 · ${cost} GEMS`;button.disabled=state.stamina>=MAX_STAMINA||state.gems<cost;$('#stamina-refill-status').textContent=state.stamina>=MAX_STAMINA?'Stamina is already full.':`${count} refill${count===1?'':'s'} used today · costs rise to 100, then 200 Gems.`}
   function refillStamina(){syncStateFromStorage();updateStamina();const today=utcDay(),count=state.staminaRefillDate===today?state.staminaRefillCount:0,cost=[50,100,200][Math.min(count,2)];if(state.stamina>=MAX_STAMINA){showToast('Stamina is already full.');return}if(state.gems<cost){showToast(`Need ${cost} Gems to refill Stamina.`);return}state.gems-=cost;state.stamina=Math.min(MAX_STAMINA,state.stamina+50);state.staminaUpdatedAt=Date.now();state.staminaRefillDate=today;state.staminaRefillCount=count+1;save();renderResources();updateFarmTimers();showToast(`Stamina refilled by 50 for ${cost} Gems.`)}
   function floatReward(text,target='.expedition-panel'){const item=document.createElement('span');item.className='resource-float';item.textContent=text;$(target).append(item);window.setTimeout(()=>item.remove(),1500)}
   function toggleExpeditionCharacter(id){syncStateFromStorage();if(state.expeditionLastClaimAt){showToast('Claim your Expedition rewards or forfeit progress before changing the team.');renderExpeditionSlots();return}if(!state.collection[id])return;const slots=[...state.expeditionSlots],selectedIndex=slots.indexOf(id);if(selectedIndex>=0)slots[selectedIndex]='';else{const openSlot=slots.indexOf('');if(openSlot<0){showToast('Expeditions support up to three characters.');return}slots[openSlot]=id}state.expeditionSlots=slots;save();renderExpeditionSlots();updateExpeditionStatus()}
   function deployExpedition(){syncStateFromStorage();if(state.expeditionLastClaimAt){if(!window.confirm('Forfeit all unclaimed Expedition progress and unlock the team?'))return;state.expeditionLastClaimAt=0;save();renderExpeditionSlots();updateExpeditionStatus();showToast('Unclaimed Expedition progress forfeited. Edit your team, then start again.');return}const slots=[...state.expeditionSlots],selected=slots.filter(Boolean);if(!selected.length){showToast('Assign at least one owned Waifu first.');return}if(new Set(selected).size!==selected.length){showToast('Each Expedition slot needs a unique Waifu.');return}state.expeditionLastClaimAt=Date.now();save();renderExpeditionSlots();updateFarmTimers();showToast('Expedition deployed. Rewards arrive every 30 seconds.')}
-  function claimExpedition(){if(expeditionClaimed)return;syncStateFromStorage();const now=Date.now(),elapsed=state.expeditionLastClaimAt?Math.max(0,Math.min(EXPEDITION_MAX_MS,now-state.expeditionLastClaimAt)):0,cycles=Math.min(EXPEDITION_MAX_MS/EXPEDITION_CYCLE_MS,Math.floor(elapsed/EXPEDITION_CYCLE_MS));if(!state.expeditionLastClaimAt||cycles<1)return;const reward=expeditionReward(expeditionTeam(),cycles);if(!reward.gems&&!reward.dust)return;expeditionClaimed=true;state.expeditionLastClaimAt=now;state.gems+=reward.gems;state.dust+=reward.dust;save();expeditionClaimed=false;renderResources();updateFarmTimers();floatReward(`+${reward.gems} ✧  +${reward.dust} ✦`);showToast(`Expedition claimed: +${reward.gems} Gems and +${reward.dust} Dust.`);playTone(820,.22,'triangle',.045,1280)}
+  function claimExpedition(){if(expeditionClaimed)return;syncStateFromStorage();const now=Date.now(),elapsed=state.expeditionLastClaimAt?Math.max(0,Math.min(EXPEDITION_MAX_MS,now-state.expeditionLastClaimAt)):0,cycles=Math.min(EXPEDITION_MAX_MS/EXPEDITION_CYCLE_MS,Math.floor(elapsed/EXPEDITION_CYCLE_MS));if(!state.expeditionLastClaimAt||cycles<1)return;expeditionClaimed=true;const reward=expeditionReward(expeditionTeam(),cycles);if(!reward.gems&&!reward.dust){expeditionClaimed=false;return}state.expeditionLastClaimAt=now;const payout=applyFarmReward(reward.gems,reward.dust);state.gems+=payout.gems;state.dust+=payout.dust;save();expeditionClaimed=false;renderResources();updateFarmTimers();floatReward(`+${payout.gems} ✧  +${payout.dust} ✦`);showToast(`Expedition claimed: +${payout.gems} Gems and +${payout.dust} Dust.`);playTone(820,.22,'triangle',.045,1280)}
   function spawnRaidDamage(){const arena=$('#raid-arena'),number=document.createElement('span');number.className='raid-damage-number';number.textContent=`-${Math.max(120,Math.floor(raidBattle.damagePerSecond*.45)).toLocaleString()}`;number.style.left=`${50+Math.random()*27-13}%`;number.style.top=`${35+Math.random()*28}%`;$('#raid-damage-layer').append(number);window.setTimeout(()=>number.remove(),850);arena.classList.remove('skill-hit');void arena.offsetWidth;arena.classList.add('skill-hit')}
   function beginRaid(){syncStateFromStorage();updateStamina();if(state.raidLockUntil>Date.now()){showToast('A Rift Raid is already being resolved in another tab.');return}const {team,power,stage}=renderRaidSquad();if(raidBattle||!team.length||state.stamina<RAID_STAMINA_COST||!unlockedStage(stage.id)){updateFarmTimers();showToast(state.stamina<RAID_STAMINA_COST?'Not enough Stamina for a raid.':'The raid squad is not ready.');return}raidResultMessage='';state.stamina-=RAID_STAMINA_COST;state.staminaUpdatedAt=Date.now();state.raidLockUntil=Date.now()+14000;state.raidBattleToken=`${Date.now()}-${createPlayerId()}`;save();const attack=team.reduce((sum,character)=>sum+characterStats(character).atk,0),damagePerSecond=Math.max(90,attack*1.5),maxHp=stage.recommendedPower*3.5,duration=Math.max(3000,Math.min(13000,maxHp/damagePerSecond*1000)),won=power>=stage.recommendedPower;raidBattle={stage,power,team,startedAt:performance.now(),duration,damagePerSecond,maxHp,won,lastDamageAt:0,token:state.raidBattleToken};$('#raid-arena').classList.add('battle-active');$('#raid-arena').classList.remove('battle-victory','battle-defeat');$('#raid-damage-layer').replaceChildren();$('#raid-boss-hp-fill').style.transform='scaleX(1)';$('#raid-boss-hp-label').textContent='BOSS INTEGRITY';$('#raid-battle-status').textContent=`${stage.name} engaged · Auto-squad power ${power.toLocaleString()}.`;updateFarmTimers();playTone(90,.34,'sawtooth',.07,38)}
-  function completeRaid(){const battle=raidBattle;if(!battle)return;raidBattle=null;syncStateFromStorage();if(state.raidBattleToken!==battle.token){raidResultMessage='Raid result already synchronized from another tab.';updateFarmTimers();return}const arena=$('#raid-arena');arena.classList.remove('battle-active');arena.classList.add(battle.won?'battle-victory':'battle-defeat');state.raidLockUntil=0;state.raidBattleToken='';if(!battle.won){raidResultMessage=`Defeat · The ${battle.stage.name} repelled the squad. Upgrade or awaken characters and retry.`;save();$('#raid-battle-status').textContent=raidResultMessage;$('#raid-boss-hp-label').textContent='BOSS SURVIVED';showToast('Raid failed. Your Stamina was spent; strengthen your squad and try again.');updateFarmTimers();return}const cleared=state.clearedRaidStages.includes(battle.stage.id),rewardScale=Math.max(.75,Math.min(2,battle.power/battle.stage.recommendedPower)),gems=Math.floor((cleared?battle.stage.repeatGems:battle.stage.firstGems)*rewardScale),dust=Math.floor(battle.stage.dust*rewardScale);state.gems+=gems;state.dust+=dust;if(!cleared)state.clearedRaidStages.push(battle.stage.id);save();renderResources();renderRaidStages();raidResultMessage=`VICTORY · +${gems.toLocaleString()} Gems · +${dust.toLocaleString()} Starlight Dust${cleared?'':' · FIRST CLEAR BONUS!'}`;$('#raid-battle-status').textContent=raidResultMessage;$('#raid-boss-hp-label').textContent='BOSS DEFEATED';$('#raid-boss-hp-fill').style.transform='scaleX(0)';showToast(`Raid victory: +${gems} Gems and +${dust} Starlight Dust.`);floatReward(`RAID +${gems} ✧ +${dust} ✦`,'.raid-panel');playTone(440,.28,'triangle',.06,880);updateFarmTimers()}
+  function completeRaid(){const battle=raidBattle;if(!battle)return;raidBattle=null;syncStateFromStorage();if(state.raidBattleToken!==battle.token){raidResultMessage='Raid result already synchronized from another tab.';updateFarmTimers();return}const arena=$('#raid-arena');arena.classList.remove('battle-active');arena.classList.add(battle.won?'battle-victory':'battle-defeat');state.raidLockUntil=0;state.raidBattleToken='';if(!battle.won){raidResultMessage=`Defeat · The ${battle.stage.name} repelled the squad. Upgrade or awaken characters and retry.`;save();$('#raid-battle-status').textContent=raidResultMessage;$('#raid-boss-hp-label').textContent='BOSS SURVIVED';showToast('Raid failed. Your Stamina was spent; strengthen your squad and try again.');updateFarmTimers();return}const cleared=state.clearedRaidStages.includes(battle.stage.id),rewardScale=Math.max(.75,Math.min(2,battle.power/battle.stage.recommendedPower)),rawGems=Math.floor((cleared?battle.stage.repeatGems:battle.stage.firstGems)*rewardScale),rawDust=Math.floor((cleared?(battle.stage.repeatDust||economy.farm.minDust):battle.stage.dust)*rewardScale),payout=applyFarmReward(rawGems,rawDust,!cleared),gems=payout.gems,dust=payout.dust;state.gems+=gems;state.dust+=dust;if(!cleared)state.clearedRaidStages.push(battle.stage.id);save();renderResources();renderRaidStages();raidResultMessage=`VICTORY · +${gems.toLocaleString()} Gems · +${dust.toLocaleString()} Starlight Dust${cleared?'':' · FIRST CLEAR BONUS!'}${payout.capReached?' · DAILY FARM GEM CAP REACHED':''}`;$('#raid-battle-status').textContent=raidResultMessage;$('#raid-boss-hp-label').textContent='BOSS DEFEATED';$('#raid-boss-hp-fill').style.transform='scaleX(0)';showToast(`Raid victory: +${gems} Gems and +${dust} Starlight Dust${payout.capReached?' · daily farm cap reached':''}.`);floatReward(`RAID +${gems} ✧ +${dust} ✦`,'.raid-panel');playTone(440,.28,'triangle',.06,880);updateFarmTimers()}
   function updateRaidBattle(now){if(!raidBattle)return;const elapsed=Math.max(0,now-raidBattle.startedAt),progress=Math.min(1,elapsed/raidBattle.duration),remaining=raidBattle.won?1-progress:1-progress*.82;$('#raid-boss-hp-fill').style.transform=`scaleX(${remaining})`;if(elapsed-raidBattle.lastDamageAt>=520){raidBattle.lastDamageAt=elapsed;spawnRaidDamage()}if(progress>=1)completeRaid()}
   function formatCooldown(milliseconds){const seconds=Math.ceil(Math.max(0,milliseconds)/1000),hours=Math.floor(seconds/3600),minutes=String(Math.floor(seconds%3600/60)).padStart(2,'0'),remainder=String(seconds%60).padStart(2,'0');return `${hours}H ${minutes}M ${remainder}S`}
   function renderWorldBoss(){const boss=worldBossCharacters.find(character=>character.id===state.worldBossId)||worldBossCharacters[0],portrait=$('#world-boss-portrait'),squad=$('#world-boss-squad');setCharacterImage(portrait,boss);portrait.alt=boss.name;$('#world-boss-heading').textContent=boss.name;$('#world-boss-title').textContent=boss.title;$('#world-boss-stage').style.setProperty('--boss-color',rarityColor(boss.rarity));squad.replaceChildren();autoSquad().forEach((character,index)=>{const unit=document.createElement('div'),image=document.createElement('img');unit.className='world-boss-unit';unit.style.setProperty('--unit-index',String(index));unit.title=character.name;setCharacterImage(image,character);image.alt=character.name;unit.append(image);squad.append(unit)});const maxHp=worldBossBattle?worldBossBattle.maxHp:1000000+autoSquad().reduce((sum,character)=>sum+characterStats(character).power,0)*250;$('#world-boss-hp-fill').style.transform=worldBossBattle?'scaleX(1)':'scaleX(1)';$('#world-boss-hp-label').textContent=`${maxHp.toLocaleString()} HP · ANOMALY INTEGRITY`;$('#world-boss-stage').classList.toggle('battle-active',!!worldBossBattle)}
@@ -478,12 +501,12 @@
   function spawnWorldBossDamage(){const number=document.createElement('span');number.className='world-boss-damage';number.textContent=`-${Math.max(1000,Math.floor(worldBossBattle.maxHp/worldBossBattle.duration*480))}`;number.style.left=`${45+Math.random()*32}%`;number.style.top=`${38+Math.random()*24}%`;$('#world-boss-damage-layer').append(number);window.setTimeout(()=>number.remove(),850)}
   function rollWorldBossWeapon(){const roll=Math.random()*100,rarity=roll<60?'R':roll<85?'SR':roll<97?'SSR':'SIGNATURE',pool=weapons.filter(weapon=>rarity==='SIGNATURE'?weapon.signature:!weapon.signature&&weapon.rarity===rarity);return pool[Math.floor(Math.random()*pool.length)]}
   function showWeaponDrop(weapon,duplicate){const panel=$('.weapon-drop-panel'),signature=!!weapon.signature;panel.style.setProperty('--weapon-rarity',rarityColor(weapon.rarity));$('#weapon-drop-rarity').textContent=signature?`SIGNATURE ${weapon.rarity} WEAPON`:`${weapon.rarity} WEAPON`;$('#weapon-drop-name').textContent=weapon.name;$('#weapon-drop-description').textContent=weapon.passive;$('#weapon-drop-extra').textContent=duplicate?'Duplicate added to Weapon Refinement materials.':signature?'A matching bearer unlocks its +35% R1 Signature Passive.':'Added to your Weapon Inventory.';openModal('weapon-drop-modal')}
-  function completeWorldBoss(){const battle=worldBossBattle;if(!battle)return;worldBossBattle=null;syncStateFromStorage();if(state.worldBossBattleToken!==battle.token){renderWorldBoss();updateFarmTimers();return}const now=Date.now(),gems=900+Math.floor(Math.random()*601),dust=450+Math.floor(Math.random()*401),weapon=rollWorldBossWeapon(),duplicate=state.unlockedWeapons.includes(weapon.id);state.gems+=gems;state.dust+=dust;if(duplicate)state.weaponDuplicates[weapon.id]=Math.min(99,(state.weaponDuplicates[weapon.id]||0)+1);else state.unlockedWeapons.push(weapon.id);state.worldBossCooldownUntil=now+WORLD_BOSS_COOLDOWN_MS;state.worldBossRefreshAt=state.worldBossCooldownUntil;state.worldBossId=randomWorldBossId(battle.characterId);state.worldBossBattleUntil=0;state.worldBossBattleToken='';save();renderResources();renderWorldBoss();updateFarmTimers();showToast(`World Boss defeated: +${gems.toLocaleString()} Gems · +${dust.toLocaleString()} Dust.`);floatReward(`BOSS +${gems} ✧ +${dust} ✦`,'#world-boss-stage');showWeaponDrop(weapon,duplicate);playTone(620,.35,'triangle',.06,1320)}
+  function completeWorldBoss(){const battle=worldBossBattle;if(!battle)return;worldBossBattle=null;syncStateFromStorage();if(state.worldBossBattleToken!==battle.token){renderWorldBoss();updateFarmTimers();return}const now=Date.now(),reward=applyFarmReward(20,60),gems=reward.gems,dust=reward.dust,weapon=rollWorldBossWeapon(),duplicate=state.unlockedWeapons.includes(weapon.id);state.gems+=gems;state.dust+=dust;if(duplicate)state.weaponDuplicates[weapon.id]=Math.min(99,(state.weaponDuplicates[weapon.id]||0)+1);else state.unlockedWeapons.push(weapon.id);state.worldBossCooldownUntil=now+WORLD_BOSS_COOLDOWN_MS;state.worldBossRefreshAt=state.worldBossCooldownUntil;state.worldBossId=randomWorldBossId(battle.characterId);state.worldBossBattleUntil=0;state.worldBossBattleToken='';save();renderResources();renderWorldBoss();updateFarmTimers();showToast(`World Boss defeated: +${gems.toLocaleString()} Gems · +${dust.toLocaleString()} Dust${reward.capReached?' · daily farm cap reached':''}.`);floatReward(`BOSS +${gems} ✧ +${dust} ✦`,'#world-boss-stage');showWeaponDrop(weapon,duplicate);playTone(620,.35,'triangle',.06,1320)}
   function startWorldBoss(){syncStateFromStorage();updateWorldBossStatus();if($('#world-boss-start').disabled)return;const team=autoSquad(),boss=worldBossCharacters.find(character=>character.id===state.worldBossId);if(!team.length||!boss)return;const power=team.reduce((sum,character)=>sum+characterStats(character).power,0),now=Date.now(),maxHp=1000000+power*250,duration=12000;state.worldBossBattleUntil=now+15000;state.worldBossBattleToken=`${now}-${createPlayerId()}`;save();worldBossBattle={characterId:boss.id,team,startedAt:performance.now(),duration,maxHp,lastHitAt:0,token:state.worldBossBattleToken};$('#world-boss-stage').classList.add('battle-active');$('#world-boss-hp-fill').style.transform='scaleX(1)';$('#world-boss-status').textContent=`${boss.name} engaged · Top ${team.length} squad deployed.`;updateWorldBossStatus(now);playTone(105,.35,'sawtooth',.06,42)}
   function updateWorldBossBattle(now){if(!worldBossBattle)return;const elapsed=Math.max(0,now-worldBossBattle.startedAt),progress=Math.min(1,elapsed/worldBossBattle.duration);$('#world-boss-hp-fill').style.transform=`scaleX(${1-progress})`;$('#world-boss-hp-label').textContent=`${Math.max(0,Math.floor(worldBossBattle.maxHp*(1-progress))).toLocaleString()} / ${worldBossBattle.maxHp.toLocaleString()} HP`;if(elapsed-worldBossBattle.lastHitAt>=450){worldBossBattle.lastHitAt=elapsed;spawnWorldBossDamage()}if(progress>=1)completeWorldBoss()}
   function currentBanner(){return banners.find(b=>b.id===state.bannerId)||banners[0]}
-  function progressionFor(id){return state.progression[id]||{level:1,awakening:0,shards:0}}
-  function ensureProgression(id){if(!state.progression[id])state.progression[id]={level:1,awakening:0,shards:0};return state.progression[id]}
+  function progressionFor(id,source=state){return source.progression&&source.progression[id]||{level:1,upgradeLevel:1,awakening:0,shards:0}}
+  function ensureProgression(id){if(!state.progression[id])state.progression[id]={level:1,upgradeLevel:1,awakening:0,shards:0};if(!Number.isFinite(state.progression[id].upgradeLevel))state.progression[id].upgradeLevel=1;return state.progression[id]}
   function characterDisplayName(id){const character=characters.find(item=>item.id===id);if(!character)return '???';return character.rarity==='ERROR'&&!state.collection[id]?`ANOMALY ${String(Number(id.split('-')[1])).padStart(2,'0')}`:character.name}
   function renderBanner(){const banner=currentBanner(),area=$('.summon-area');area.style.setProperty('--banner-a',banner.colors[0]);area.style.setProperty('--banner-b',banner.colors[1]);area.classList.toggle('error-banner-active',banner.id==='corruption');area.classList.toggle('celestial-banner-active',banner.id==='celestial');$('#active-banner-label').textContent=banner.name;$('#banner-headline').textContent=banner.headline;$('#banner-tagline').textContent=banner.tagline;const names=banner.featured.map(characterDisplayName);$('#banner-featured').textContent=banner.id==='corruption'&&banner.featured.some(id=>!state.collection[id])?'Featured: '+names.filter((name,index)=>state.collection[banner.featured[index]]).concat(names.some((name,index)=>!state.collection[banner.featured[index]])?['[CLASSIFIED // ???]']:[]).join(' · '):'Featured: '+names.join(' · ');document.querySelectorAll('.banner-tab').forEach(button=>{const selected=button.dataset.banner===banner.id,definition=banners.find(b=>b.id===button.dataset.banner);button.classList.toggle('active',selected);button.setAttribute('aria-selected',String(selected));button.style.setProperty('--banner-a',definition.colors[0]);button.style.setProperty('--banner-b',definition.colors[1]);if(definition.id==='corruption'){button.querySelector('.banner-tab-copy small').textContent=definition.featured.map(characterDisplayName).join(' · ');button.querySelectorAll('.error-thumb').forEach((thumb,index)=>thumb.classList.toggle('is-redacted',!state.collection[definition.featured[index]]))}});const showcase=$('#banner-showcase');showcase.classList.remove('banner-change');showcase.replaceChildren();banner.featured.forEach((id,index)=>{const character=characters.find(c=>c.id===id),wrap=document.createElement('span'),image=document.createElement('img'),badge=document.createElement('b'),redacted=character.rarity==='ERROR'&&!state.collection[id];wrap.className='banner-portrait-wrap'+(redacted?' is-redacted':'');wrap.style.setProperty('--portrait-index',String(index));setCharacterImage(image,character);image.alt='';image.className='banner-portrait';decorateMotionPortrait(image,character,wrap);badge.className='redacted-badge';badge.textContent='[REDACTED]';wrap.append(image);if(redacted)wrap.append(badge);showcase.append(wrap)});void showcase.offsetWidth;showcase.classList.add('banner-change');renderSummonPricing()}
   function renderSummonPricing(){const banner=currentBanner(),cost=banner.cost,premium=cost>160;$('#cost-one').textContent=cost.toLocaleString();$('#cost-ten').textContent=(cost*10).toLocaleString();$('.summon-area').classList.toggle('anomaly-pricing',premium);document.querySelectorAll('.anomaly-cost-badge').forEach(badge=>badge.classList.toggle('hidden',!premium))}
@@ -561,14 +584,14 @@
   }
   function freshWipedCloudSave(){
     const wiped={
-      gems:0,dust:0,pity:0,errorPity:0,bannerId:'celestial',collection:{},progression:{},dailyClaimDate:'',
+      gems:0,dust:0,pity:0,errorPity:0,bannerId:'celestial',collection:{},progression:{},dailyClaimDate:'',farmGemClaimDate:'',farmGemClaims:0,
       expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:0,staminaUpdatedAt:Date.now(),
       staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',
       playerId:`PID-${createPlayerId()}`,unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},
       worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',
-      creatorBadge:false,forceNextRarity:'',pvpRating:0,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatchIds:[],redeemedGiftcodes:[]
+      creatorBadge:false,forceNextRarity:'',pvpRating:0,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatches:0,pvpRewardedMatchIds:[],rankRewardsClaimed:[],redeemedGiftcodes:[]
     };
-    wiped.integrityVersion=7;wiped.integrity=checksumFor(wiped);return wiped
+    wiped.integrityVersion=8;wiped.integrity=checksumFor(wiped);return wiped
   }
   function cloudManagerProfile(save,previous,resetPvp=false){
     const profile=cloudProfileFields(save,previous.username||'unknown');
@@ -672,7 +695,8 @@
     $('#pvp-leaderboard-self-name').textContent=cloudUsername||$('#account-username').textContent||'OFFLINE';
     const badge=$('#pvp-leaderboard-self-rank');badge.textContent=rank.name;badge.className=`leaderboard-rank ${rank.className}`;
     $('#pvp-leaderboard-self-rating').textContent=`${rating.toLocaleString()} RP`;
-    $('#pvp-leaderboard-self-record').textContent=`${cloudPvpWins.toLocaleString()} / ${cloudPvpMatches.toLocaleString()}`
+    $('#pvp-leaderboard-self-record').textContent=`${cloudPvpWins.toLocaleString()} / ${cloudPvpMatches.toLocaleString()}`;
+    renderPvpRankRewards()
   }
   async function syncPvpLeaderboard(matchId='',won=false){
     if(!cloudSdk||!cloudUser)return;
@@ -683,9 +707,9 @@
       const profile=profileSnapshot.data(),previousWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0,previousMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(previousWins,profile.pvpMatches):previousWins;
       const recent=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
       if(matchId&&recent.includes(matchId))return {wins:previousWins,matches:previousMatches};
-      const wins=previousWins+(matchId&&won?1:0),matches=previousMatches+(matchId?1:0),rating=Math.max(0,Math.min(100000,Math.floor(state.pvpRating))),matchIds=matchId?[...recent,matchId].slice(-100):recent;
-      transaction.update(userRef,{pvpRating:rating,pvpWins:wins,pvpMatches:matches,pvpRecentMatchIds:matchIds,updatedAt:cloudSdk.serverTimestamp()});
-      transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:rating,pvpWins:wins,pvpMatches:matches,updatedAt:cloudSdk.serverTimestamp()},{merge:true});
+      const wins=previousWins+(matchId&&won?1:0),matches=previousMatches+(matchId?1:0),rating=Math.max(0,Math.min(100000,Math.floor(state.pvpRating))),matchIds=matchId?[...recent,matchId].slice(-100):recent,showcaseTeam=buildShowcaseTeam();
+      transaction.update(userRef,{pvpRating:rating,pvpWins:wins,pvpMatches:matches,pvpRecentMatchIds:matchIds,showcaseTeam,updatedAt:cloudSdk.serverTimestamp()});
+      transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:rating,pvpWins:wins,pvpMatches:matches,showcaseTeam,updatedAt:cloudSdk.serverTimestamp()},{merge:true});
       return {wins,matches}
     });
     cloudPvpWins=result.wins;cloudPvpMatches=result.matches;
@@ -697,6 +721,7 @@
   async function refreshPvpLeaderboard(){
     const status=$('#pvp-leaderboard-status'),button=$('#pvp-leaderboard-refresh'),list=$('#pvp-leaderboard-list');
     renderPvpLeaderboardSelf();list.replaceChildren();
+    leaderboardProfiles=new Map();
     if(!cloudSdk||!cloudUser){status.textContent='Đăng nhập để xem bảng xếp hạng PvP.';return}
     button.disabled=true;status.classList.remove('error');status.textContent='ĐANG TẢI TOP 20…';
     try{
@@ -704,20 +729,84 @@
       if(snapshot.empty){list.append(leaderboardText('li','Chưa có dữ liệu xếp hạng. Hãy hoàn thành trận PvP đầu tiên.','leaderboard-empty'))}
       snapshot.docs.forEach((entry,index)=>{
         const player=entry.data(),rating=Number.isFinite(player.pvpRating)?Math.max(0,Math.floor(player.pvpRating)):1000,rank=getPvpRank(rating),wins=Number.isSafeInteger(player.pvpWins)?Math.max(0,player.pvpWins):0,matches=Number.isSafeInteger(player.pvpMatches)?Math.max(wins,player.pvpMatches):wins;
+        leaderboardProfiles.set(entry.id,{username:player.username||'PLAYER',showcaseTeam:Array.isArray(player.showcaseTeam)?player.showcaseTeam:[]});
         const row=document.createElement('li');row.className=`leaderboard-row${cloudUser.uid===entry.id?' current-player':''}`;
         const medal=index===0?'🥇':index===1?'🥈':index===2?'🥉':`#${index+1}`;
-        row.append(leaderboardText('span',medal,`leaderboard-place${index<3?` medal-${['gold','silver','bronze'][index]}`:''}`),leaderboardText('b',player.username||'PLAYER','leaderboard-name'),leaderboardText('span',`${wins.toLocaleString()} / ${matches.toLocaleString()}`,'leaderboard-record'));
+        const nameButton=leaderboardText('button',player.username||'PLAYER','leaderboard-name leaderboard-player-open');nameButton.type='button';nameButton.dataset.playerUid=entry.id;nameButton.disabled=!Array.isArray(player.showcaseTeam)||!player.showcaseTeam.length;
+        row.append(leaderboardText('span',medal,`leaderboard-place${index<3?` medal-${['gold','silver','bronze'][index]}`:''}`),nameButton,leaderboardText('span',`${wins.toLocaleString()} / ${matches.toLocaleString()}`,'leaderboard-record'));
         const rankBadge=leaderboardText('span',rank.name,`leaderboard-rank ${rank.className}`);row.append(rankBadge,leaderboardText('b',`${rating.toLocaleString()} RP`,'leaderboard-rating'));list.append(row)
       });
       status.textContent=`${snapshot.size} / 20 người chơi · Xếp hạng theo RP giảm dần.`
     }catch(error){status.classList.add('error');status.textContent=`KHÔNG TẢI ĐƯỢC BXH · ${cloudErrorMessage(error)}`;console.error('PvP leaderboard query failed:',error)}
     finally{button.disabled=false}
   }
-  function openPvpLeaderboard(){renderPvpLeaderboardSelf();openModal('pvp-leaderboard-modal');refreshPvpLeaderboard()}
-  function pvpDayWins(){return state.pvpRewardDate===utcDay()?state.pvpRewardedWins:0}
-  function renderPvpRating(){const wins=pvpDayWins();$('#pvp-rating').textContent=state.pvpRating.toLocaleString();$('#pvp-reward-cap').textContent=`${Math.max(0,PVP_DAILY_WIN_CAP-wins)}/5 REWARDED WINS LEFT`}
+  function openPvpLeaderboard(){document.querySelector('[data-leaderboard-view="ranking"]').click();renderPvpLeaderboardSelf();openModal('pvp-leaderboard-modal');refreshPvpLeaderboard()}
+  function renderShowcaseTeam(uid){
+    const player=leaderboardProfiles.get(uid);if(!player)return;
+    const list=$('#showcase-team-list');list.replaceChildren();
+    player.showcaseTeam.forEach(item=>{
+      if(!item||typeof item.id!=='string')return;
+      const character=pvpCharacter(item.id);if(!character)return;
+      const card=document.createElement('article'),image=document.createElement('img'),name=document.createElement('b'),detail=document.createElement('small');
+      card.className='showcase-team-card';card.style.setProperty('--rarity',rarityColor(character.rarity));
+      setCharacterImage(image,character);image.alt=character.name;name.textContent=character.name;detail.textContent=`${character.rarity} · Lv.${Number.isFinite(item.level)?Math.max(1,Math.min(20,Math.floor(item.level))):1}`;
+      card.append(image,name,detail);list.append(card)
+    });
+    $('#showcase-team-title').textContent=`${player.username.toUpperCase()} · SHOWCASE TEAM`;
+    openModal('showcase-team-modal')
+  }
+  function pvpDayMatches(){return state.pvpRewardDate===utcDay()?state.pvpRewardedMatches:0}
+  function renderPvpRating(){const matches=pvpDayMatches();$('#pvp-rating').textContent=state.pvpRating.toLocaleString();$('#pvp-reward-cap').textContent=`${Math.max(0,economy.pvp.dailyRewardMatches-matches)}/${economy.pvp.dailyRewardMatches} MATCH REWARDS LEFT`}
+  function renderPvpRankRewards(){
+    const container=$('#pvp-rank-reward-list');if(!container)return;
+    container.replaceChildren();
+    economy.rankRewards.forEach(reward=>{
+      const claimed=state.rankRewardsClaimed.includes(reward.id),eligible=state.pvpRating>=reward.minRating,row=document.createElement('article'),copy=document.createElement('div'),button=document.createElement('button');
+      row.className=`rank-reward-row${claimed?' claimed':''}${eligible&&!claimed?' eligible':''}`;
+      const title=leaderboardText('b',`${reward.name} · ${reward.minRating.toLocaleString()} RP`);
+      const detail=leaderboardText('small',`+${reward.gems.toLocaleString()} Gems · +${reward.dust.toLocaleString()} Dust`);
+      copy.append(title,detail);button.type='button';button.className='pvp-action';button.dataset.rankReward=reward.id;button.disabled=claimed||!eligible;button.textContent=claimed?'CLAIMED':eligible?'CLAIM':'LOCKED';row.append(copy,button);container.append(row)
+    })
+  }
+  async function claimPvpRankReward(rewardId){
+    syncStateFromStorage();
+    const reward=economy.rankRewards.find(item=>item.id===rewardId);
+    if(!reward)return;
+    if(state.rankRewardsClaimed.includes(reward.id)){showToast(`${reward.name} rank reward was already claimed.`);return}
+    if(state.pvpRating<reward.minRating){showToast(`Reach ${reward.minRating.toLocaleString()} RP to claim ${reward.name}.`);return}
+    if(cloudUser&&cloudSdk){
+      try{
+        await cloudSaveNow();
+        let nextSave=null,alreadyClaimed=false;
+        const userRef=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),leaderRef=cloudSdk.doc(cloudSdk.db,'pvpLeaderboard',cloudUser.uid);
+        await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+          const snapshot=await transaction.get(userRef);if(!snapshot.exists())throw new Error('Cloud profile is missing.');
+          const profile=snapshot.data();if(profile.isBanned===true)throw new Error(profile.banReason||'Account suspended.');
+          const saved=profile.savedState;if(!hasValidIntegrity(saved))throw new Error('Cloud save integrity verification failed.');
+          const claimed=Array.isArray(saved.rankRewardsClaimed)?saved.rankRewardsClaimed:[];
+          if(claimed.includes(reward.id)){alreadyClaimed=true;nextSave=saved;return}
+          const rating=Number.isFinite(profile.pvpRating)?profile.pvpRating:1000;
+          if(rating<reward.minRating)throw new Error(`Reach ${reward.minRating.toLocaleString()} RP to claim this reward.`);
+          nextSave={...saved,gems:Math.max(0,Number(profile.gems)||0)+reward.gems,dust:Math.max(0,Number(profile.dust)||0)+reward.dust,pvpRating:rating,rankRewardsClaimed:[...new Set([...claimed,reward.id])]};
+          nextSave.integrityVersion=8;nextSave.integrity=checksumFor(nextSave);
+          const fields=cloudProfileFields(nextSave,profile.username||cloudUsername.toLowerCase());
+          fields.pvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
+          fields.pvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(fields.pvpWins,profile.pvpMatches):fields.pvpWins;
+          fields.pvpRecentMatchIds=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+          fields.isBanned=profile.isBanned===true;fields.banReason=typeof profile.banReason==='string'?profile.banReason:'';
+          transaction.update(userRef,fields);
+          transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:rating,pvpWins:fields.pvpWins,pvpMatches:fields.pvpMatches,showcaseTeam:fields.showcaseTeam,updatedAt:cloudSdk.serverTimestamp()},{merge:true})
+        });
+        if(alreadyClaimed){applyCloudSave(nextSave,cloudUser.uid);showToast(`${reward.name} rank reward was already claimed on another device.`);return}
+        applyCloudSave(nextSave,cloudUser.uid)
+      }catch(error){showToast(`Rank reward claim failed · ${cloudErrorMessage(error)}`);console.error('PvP rank reward claim failed:',error);return}
+    }else{
+      state.gems+=reward.gems;state.dust+=reward.dust;state.rankRewardsClaimed.push(reward.id);save();renderAll()
+    }
+    showToast(`${reward.name} reward claimed: +${reward.gems.toLocaleString()} Gems · +${reward.dust.toLocaleString()} Dust.`);playTone(760,.2,'triangle',.05,1180)
+  }
   function pvpTeamDescriptors(ids){
-    return ids.map(id=>{const character=pvpCharacter(id),progression=progressionFor(id),weapon=pvpWeapon(state.equippedWeapons[id]);return {id,level:progression.level,awakening:progression.awakening,weaponId:weapon&&state.unlockedWeapons.includes(weapon.id)?weapon.id:'',weaponRefinement:weapon&&weapon.signature?Math.max(1,state.weaponRefinements[weapon.id]||1):1}})
+    return ids.map(id=>{const character=pvpCharacter(id),progression=progressionFor(id),weapon=pvpWeapon(state.equippedWeapons[id]);return {id,level:progression.level,upgradeLevel:progression.upgradeLevel,awakening:progression.awakening,weaponId:weapon&&state.unlockedWeapons.includes(weapon.id)?weapon.id:'',weaponRefinement:weapon&&weapon.signature?Math.max(1,state.weaponRefinements[weapon.id]||1):1}})
   }
   function pvpNormalizeTeam(team){
     if(!Array.isArray(team)||team.length!==5)return null;
@@ -725,14 +814,14 @@
     for(const descriptor of team){
       if(!descriptor||typeof descriptor.id!=='string'||seen.has(descriptor.id)||!pvpCharacter(descriptor.id))return null;
       seen.add(descriptor.id);
-      normalized.push({id:descriptor.id,level:Number.isFinite(descriptor.level)?Math.max(1,Math.min(100,Math.floor(descriptor.level))):1,awakening:Number.isFinite(descriptor.awakening)?Math.max(0,Math.min(6,Math.floor(descriptor.awakening))):0,weaponId:typeof descriptor.weaponId==='string'&&pvpWeapon(descriptor.weaponId)?descriptor.weaponId:'',weaponRefinement:Number.isFinite(descriptor.weaponRefinement)?Math.max(1,Math.min(5,Math.floor(descriptor.weaponRefinement))):1});
+      normalized.push({id:descriptor.id,level:Number.isFinite(descriptor.level)?Math.max(1,Math.min(100,Math.floor(descriptor.level))):1,upgradeLevel:Number.isFinite(descriptor.upgradeLevel)?Math.max(1,Math.min(economy.characterUpgrade.maxLevel,Math.floor(descriptor.upgradeLevel))):1,awakening:Number.isFinite(descriptor.awakening)?Math.max(0,Math.min(6,Math.floor(descriptor.awakening))):0,weaponId:typeof descriptor.weaponId==='string'&&pvpWeapon(descriptor.weaponId)?descriptor.weaponId:'',weaponRefinement:Number.isFinite(descriptor.weaponRefinement)?Math.max(1,Math.min(5,Math.floor(descriptor.weaponRefinement))):1});
     }
     return normalized;
   }
   function pvpMakeUnit(descriptor,index){
-    const character=pvpCharacter(descriptor.id),weapon=pvpWeapon(descriptor.weaponId),frontline=index<2,level=descriptor.level,awakening=descriptor.awakening,signature=!!(weapon&&weapon.signature&&weapon.characterId===character.id),signatureRank=signature?Math.max(1,Math.min(5,descriptor.weaponRefinement||1)):1,signatureBonus=signature ? .35+(signatureRank-1)*.0625 : 0;
-    const growth=(1+(level-1)*.025)*(1+awakening*.15),atk=Math.floor(character.baseStats.atk*growth)+(weapon?weapon.atk:0),baseHp=Math.floor(character.baseStats.hp*growth)+(weapon?weapon.hp:0),hp=Math.floor(baseHp*(frontline?1.12:.94)),rarityFactor=character.rarity==='ERROR'?1.08:character.rarity==='SECRET'?1.03:1,attack=Math.floor(atk*(frontline?.82:1.02)*rarityFactor*(1+signatureBonus));
-    return {id:character.id,name:character.name,image:character.image,rarity:character.rarity,element:pvpRules.elementMap[character.element]||'Glitch',awakening,role:frontline?'FRONT':'BACK',atk:Math.max(1,attack),maxHp:Math.max(1,hp),hp:Math.max(1,hp),spd:Math.floor(character.baseStats.spd*growth),energy:0,shield:0,guarded:false,slowTurns:0,weaponId:weapon?weapon.id:'',weaponName:weapon?weapon.name:'',signature,signatureBonus,signatureRank,signaturePassive:signature?weapon.passive:''};
+    const character=pvpCharacter(descriptor.id),weapon=pvpWeapon(descriptor.weaponId),frontline=index<2,level=descriptor.level,upgradeLevel=descriptor.upgradeLevel||1,awakening=descriptor.awakening,signature=!!(weapon&&weapon.signature&&weapon.characterId===character.id),signatureRank=signature?Math.max(1,Math.min(5,descriptor.weaponRefinement||1)):1,signatureBonus=signature ? .35+(signatureRank-1)*.0625 : 0;
+    const growth=(1+(level-1)*.025)*(1+(upgradeLevel-1)*economy.characterUpgrade.statBonusPerLevel)*(1+awakening*.15),atk=Math.floor(character.baseStats.atk*growth)+(weapon?weapon.atk:0),baseHp=Math.floor(character.baseStats.hp*growth)+(weapon?weapon.hp:0),hp=Math.floor(baseHp*(frontline?1.12:.94)),def=Math.floor((character.baseStats.def||0)*growth*(frontline?1.12:.94)),rarityFactor=character.rarity==='ERROR'?1.08:character.rarity==='SECRET'?1.03:1,attack=Math.floor(atk*(frontline?.82:1.02)*rarityFactor*(1+signatureBonus));
+    return {id:character.id,name:character.name,image:character.image,rarity:character.rarity,element:pvpRules.elementMap[character.element]||'Glitch',awakening,upgradeLevel,role:frontline?'FRONT':'BACK',atk:Math.max(1,attack),def:Math.max(0,def),maxHp:Math.max(1,hp),hp:Math.max(1,hp),spd:Math.floor(character.baseStats.spd*growth),energy:0,shield:0,guarded:false,slowTurns:0,weaponId:weapon?weapon.id:'',weaponName:weapon?weapon.name:'',signature,signatureBonus,signatureRank,signaturePassive:signature?weapon.passive:''};
   }
   function pvpMakeMatch(teamA,teamB,practice=false){
     const match={id:`arena-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`,phase:'ban',practice,teams:[{name:'HOST',units:teamA.map(pvpMakeUnit)},{name:practice?'PRACTICE BOT':'GUEST',units:teamB.map(pvpMakeUnit)}],bans:[null,null],turn:0,turnOwner:0,turnDeadline:Date.now()+PVP_BAN_MS,skillPoints:[3,3],logs:[],anomaly:'',reverseSpeed:false,winner:null,resultReason:''};
@@ -751,7 +840,7 @@
     for(const character of owned){
       const selected=pvpArena.teamIds.includes(character.id),progression=progressionFor(character.id),weapon=equippedWeapon(character.id),button=document.createElement('button');
       button.type='button';button.className=`pvp-roster-card${selected?' selected':''}`;button.dataset.character=character.id;button.setAttribute('aria-pressed',String(selected));button.style.setProperty('--pvp-rarity',rarityColor(character.rarity));
-      button.innerHTML=`<span class="pvp-roster-art"><img src="${escapeHtml(character.image)}" alt=""><i>${escapeHtml(pvpRules.icons[pvpRules.elementMap[character.element]||'Glitch'])}</i>${progression.awakening?`<b>A${progression.awakening}</b>`:''}</span><span class="pvp-roster-name">${escapeHtml(character.name)}</span><small>${escapeHtml(pvpRules.elementMap[character.element]||'Glitch')} · ${weapon?escapeHtml(weapon.name):'NO WEAPON'}</small>`;
+      button.innerHTML=`<span class="pvp-roster-art"><img src="${escapeHtml(character.image)}" alt=""><i>${escapeHtml(pvpRules.icons[pvpRules.elementMap[character.element]||'Glitch'])}</i>${progression.awakening?`<b>A${progression.awakening}</b>`:''}</span><span class="pvp-roster-name">${escapeHtml(character.name)}</span><small>${escapeHtml(pvpRules.elementMap[character.element]||'Glitch')} · Lv.${progression.upgradeLevel} · ${weapon?escapeHtml(weapon.name):'NO WEAPON'}</small>`;
       setCharacterImage(button.querySelector('img'),character);grid.append(button)
     }
     const picked=pvpArena.teamIds.length;pvpSetStatus(picked===5?'Five Waifus ready. Create a room or start practice.':`Select ${5-picked} more owned Waifu${picked===4?'':'s'} to enter the Arena.`)
@@ -967,7 +1056,7 @@
   function pvpUnitById(side,id){return pvpArena.match.teams[side].units.find(unit=>unit.id===id)||null}
   function pvpApplyDamage(attackerSide,attacker,target,raw,allowReflection=true){
     const match=pvpArena.match,advantage=pvpRules.counters[attacker.element]===target.element;
-    let damage=Math.max(1,Math.floor(raw*(advantage?1.3:1)));
+    let damage=Math.max(1,Math.floor(raw*(advantage?1.3:1)*(100/(100+target.def*.2))));
     if(advantage)pvpDisplayCallout('WEAKNESS BREAK!');
     if(target.guarded)damage=Math.max(1,Math.floor(damage*.3));
     const absorbed=Math.min(target.shield,damage);target.shield-=absorbed;damage-=absorbed;target.hp=Math.max(0,target.hp-damage);
@@ -1055,26 +1144,33 @@
     const match=pvpArena.match;if(!match||match.phase==='finished')return;
     match.phase='finished';match.winner=winner;match.resultReason=reason;window.clearInterval(pvpArena.timer);window.clearTimeout(pvpArena.botTimer);pvpArena.timer=0;pvpArena.botTimer=0;pvpLog(`${match.teams[winner].name} wins — ${reason}.`);pvpPresentResult();pvpBroadcastMatch()
   }
-  function pvpClaimReward(match){
-    if(!match||match.practice||match.winner!==pvpArena.localSide)return false;
-    if(state.pvpRewardDate!==utcDay()){state.pvpRewardDate=utcDay();state.pvpRewardedWins=0;state.pvpRewardedMatchIds=[]}
-    if(state.pvpRewardedMatchIds.includes(match.id)||state.pvpRewardedWins>=PVP_DAILY_WIN_CAP)return false;
-    state.pvpRewardedMatchIds.push(match.id);state.pvpRewardedMatchIds=state.pvpRewardedMatchIds.slice(-50);state.pvpRewardedWins++;state.pvpRating+=25;state.gems+=150;state.dust+=200;save();renderResources();renderPvpRating();showToast('PvP victory! +25 Rating · +150 Gems · +200 Starlight Dust.');return true
+  function pvpClaimReward(match,localWon){
+    if(!match||match.practice)return {rewarded:false,gems:0,dust:0};
+    if(state.pvpRewardDate!==utcDay()){state.pvpRewardDate=utcDay();state.pvpRewardedWins=0;state.pvpRewardedMatches=0;state.pvpRewardedMatchIds=[]}
+    if(state.pvpRewardedMatchIds.includes(match.id)||state.pvpRewardedMatches>=economy.pvp.dailyRewardMatches)return {rewarded:false,gems:0,dust:0};
+    const reward=localWon?economy.pvp.win:economy.pvp.loss;
+    state.pvpRewardedMatchIds.push(match.id);state.pvpRewardedMatchIds=state.pvpRewardedMatchIds.slice(-50);state.pvpRewardedMatches++;
+    if(localWon){state.pvpRewardedWins++;state.pvpRating+=25}
+    state.gems+=reward.gems;state.dust+=reward.dust;save();renderResources();renderPvpRating();
+    showToast(localWon?`PvP victory! +25 Rating · +${reward.gems} Gems · +${reward.dust} Starlight Dust.`:`PvP defeat · +${reward.gems} Gems · +${reward.dust} Starlight Dust.`);
+    return {rewarded:true,gems:reward.gems,dust:reward.dust}
   }
   function pvpRecordCompetitiveResult(match,localWon){
-    if(match.practice||pvpArena.resultHandledId===match.id)return;
+    if(match.practice||pvpArena.resultHandledId===match.id)return {rewarded:false,gems:0,dust:0};
     pvpArena.resultHandledId=match.id;syncStateFromStorage();
-    if(localWon)pvpClaimReward(match);
+    const reward=pvpClaimReward(match,localWon);
     if(cloudUser)syncPvpLeaderboard(match.id,localWon).catch(error=>{console.error('Could not sync PvP result to the leaderboard:',error);showToast('PvP result saved locally, but leaderboard sync failed.')})
+    return reward
   }
   function pvpPresentResult(){
     const match=pvpArena.match;if(!match||match.phase!=='finished')return;
     const localWon=match.winner===pvpArena.localSide,result=$('#pvp-match-result');result.classList.remove('hidden','pvp-win','pvp-loss');result.classList.add(localWon?'pvp-win':'pvp-loss');
     if(match.practice)result.textContent=`PRACTICE ${localWon?'VICTORY':'DEFEAT'} · NO RATING OR REWARDS`;
     else{
-      pvpRecordCompetitiveResult(match,localWon);
-      if(localWon){const rewarded=state.pvpRewardDate===utcDay()&&state.pvpRewardedMatchIds.includes(match.id);result.textContent=rewarded?'VICTORY · +25 RATING · +150 GEMS · +200 DUST':pvpDayWins()>=PVP_DAILY_WIN_CAP?'VICTORY · DAILY REWARD CAP REACHED':'VICTORY · REWARD RECORDED'}
-      else result.textContent='DEFEAT · MATCH COMPLETE'
+      let reward=pvpRecordCompetitiveResult(match,localWon);
+      if(!reward.rewarded&&state.pvpRewardDate===utcDay()&&state.pvpRewardedMatchIds.includes(match.id))reward={rewarded:true,...(localWon?economy.pvp.win:economy.pvp.loss)};
+      if(reward.rewarded)result.textContent=`${localWon?'VICTORY · +25 RATING':'DEFEAT'} · +${reward.gems} GEMS · +${reward.dust} DUST`;
+      else result.textContent=pvpDayMatches()>=economy.pvp.dailyRewardMatches?`${localWon?'VICTORY':'DEFEAT'} · DAILY REWARD CAP REACHED`:`${localWon?'VICTORY':'DEFEAT'} · MATCH COMPLETE`
     }
     renderPvpRating()
   }
@@ -1088,21 +1184,27 @@
     if(pvpArena.role==='guest')pvpSend({type:'emote',index});
     else if(pvpArena.role==='host')pvpSend({type:'emote',index})
   }
-  function renderArchive(){const grid=$('#archive-grid');grid.innerHTML='';const list=characters.filter(c=>state.collection[c.id]&&(activeFilter==='ALL'||c.rarity===activeFilter));$('#archive-total').textContent=`· ${Object.values(state.collection).reduce((a,b)=>a+b,0)} pulls`;if(!list.length){grid.innerHTML='<div class="empty-archive">No characters found. Make a wish among the stars.</div>';return}list.forEach(c=>{const el=document.createElement('div');el.className='archive-card';el.setAttribute('role','button');el.setAttribute('tabindex','0');el.setAttribute('aria-label',`Inspect ${c.name}`);el.style.setProperty('--rarity',rarityColor(c.rarity));const duplicates=state.collection[c.id]-1,rank=progressionFor(c.id).awakening;el.classList.toggle('awakened',rank>0);el.innerHTML=`<img src="${c.image}" alt="${escapeHtml(c.name)}"><span>${escapeHtml(c.name)}<small>${c.rarity} · ${escapeHtml(c.element)}</small></span>${rank?`<b class="awakening-badge">★ A${rank}</b>`:''}${duplicates?`<em>+${duplicates}</em>`:''}`;setCharacterImage(el.querySelector('img'),c);el.addEventListener('click',()=>inspectCharacter(c.id));el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inspectCharacter(c.id)}});grid.append(el)})}
+  function renderArchive(){const grid=$('#archive-grid');grid.innerHTML='';const list=characters.filter(c=>state.collection[c.id]&&(activeFilter==='ALL'||c.rarity===activeFilter));$('#archive-total').textContent=`· ${Object.values(state.collection).reduce((a,b)=>a+b,0)} pulls`;if(!list.length){grid.innerHTML='<div class="empty-archive">No characters found. Make a wish among the stars.</div>';return}list.forEach(c=>{const el=document.createElement('div');el.className='archive-card';el.setAttribute('role','button');el.setAttribute('tabindex','0');el.setAttribute('aria-label',`Inspect ${c.name}`);el.style.setProperty('--rarity',rarityColor(c.rarity));const duplicates=state.collection[c.id]-1,progression=progressionFor(c.id),rank=progression.awakening,upgradeLevel=progression.upgradeLevel;el.classList.toggle('awakened',rank>0);el.innerHTML=`<img src="${c.image}" alt="${escapeHtml(c.name)}"><b class="archive-level-badge">Lv.${upgradeLevel}</b><span>${escapeHtml(c.name)}<small>${c.rarity} · ${escapeHtml(c.element)}</small></span>${rank?`<b class="awakening-badge">★ A${rank}</b>`:''}${duplicates?`<em>+${duplicates}</em>`:''}`;setCharacterImage(el.querySelector('img'),c);el.addEventListener('click',()=>inspectCharacter(c.id));el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inspectCharacter(c.id)}});grid.append(el)})}
   function inspectCharacter(id){inspectingId=id;renderInspector();openModal('inspector-modal')}
   function levelCost(level){return 30+level*20}
   function renderWeaponSlot(character){const select=$('#weapon-select'),currentId=state.equippedWeapons[character.id]||'',current=weaponById(currentId);select.replaceChildren();const empty=document.createElement('option');empty.value='';empty.textContent='— No weapon equipped —';select.append(empty);state.unlockedWeapons.map(weaponById).filter(Boolean).sort((a,b)=>a.rarity.localeCompare(b.rarity)||a.name.localeCompare(b.name)).forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity} · +${weapon.atk} ATK / +${weapon.hp} HP`;select.append(option)});select.value=currentId;$('#weapon-inventory-count').textContent=`${state.unlockedWeapons.length} UNLOCKED`;$('#weapon-current').textContent=current?`${current.name} · +${current.atk} ATK · +${current.hp} HP`:'No weapon equipped.';const signature=!!(current&&current.signature&&current.characterId===character.id),rank=signature?Math.max(1,state.weaponRefinements[current.id]||1):0,bonus=signature?signatureBonus(current):0;$('#signature-passive').classList.toggle('hidden',!signature);$('#signature-passive-effect').textContent=signature?`R${rank} · +${Math.round(bonus*100)}% Total Power · ${current.passive}`:'';const refinement=$('#weapon-refinement');refinement.classList.toggle('hidden',!signature);if(signature){const duplicateCount=state.weaponDuplicates[current.id]||0,cost=WEAPON_REFINEMENT_GEM_COSTS[rank-1];$('#weapon-refinement-status').textContent=rank>=5?'R5 · MAX REFINEMENT':`NEXT R${rank+1} · ${cost.toLocaleString()} GEMS + 1 DUPLICATE · ${duplicateCount} AVAILABLE`;const refineButton=$('#weapon-refine');refineButton.textContent=rank>=5?'MAX REFINEMENT':`REFINE TO R${rank+1}`;refineButton.disabled=rank>=5||duplicateCount<1||state.gems<cost}const button=$('#weapon-equip');button.textContent=current&&select.value===''?'REMOVE WEAPON':'EQUIP WEAPON';button.disabled=select.value===currentId;select.onchange=()=>{button.textContent=current&&select.value===''?'REMOVE WEAPON':'EQUIP WEAPON';button.disabled=select.value===currentId}}
   function refineWeapon(){if(!inspectingId)return;syncStateFromStorage();const weapon=weaponById(state.equippedWeapons[inspectingId]);if(!weapon||!weapon.signature||weapon.characterId!==inspectingId){showToast('Equip this character’s Signature Weapon before refining.');return}const rank=Math.max(1,state.weaponRefinements[weapon.id]||1),duplicateCount=state.weaponDuplicates[weapon.id]||0,cost=WEAPON_REFINEMENT_GEM_COSTS[rank-1];if(rank>=5){showToast('This Signature Weapon is already at maximum refinement.');return}if(!duplicateCount||state.gems<cost){showToast(`Refinement requires ${cost.toLocaleString()} Gems and one duplicate ${weapon.name}.`);return}state.gems-=cost;state.weaponDuplicates[weapon.id]=duplicateCount-1;state.weaponRefinements[weapon.id]=rank+1;save();renderResources();renderInspector();showToast(`${weapon.name} refined to R${rank+1}.`);playTone(680,.2,'triangle',.05,1040)}
   function equipWeapon(){if(!inspectingId)return;syncStateFromStorage();const weaponId=$('#weapon-select').value;if(weaponId&&!state.unlockedWeapons.includes(weaponId)){showToast('That weapon is not in your inventory.');renderInspector();return}if(weaponId)state.equippedWeapons[inspectingId]=weaponId;else delete state.equippedWeapons[inspectingId];save();renderResources();renderInspector();showToast(weaponId?`${weaponById(weaponId).name} equipped.`:'Weapon removed.')}
   function setBarFill(selector,value,max){$(selector).style.transform=`scaleX(${Math.max(0,Math.min(1,value/max))})`}
-  function renderInspector(){if(!inspectingId)return;const c=characters.find(item=>item.id===inspectingId);if(!c)return;const p=progressionFor(c.id),rank=p.awakening,level=p.level,stats=characterStats(c),atk=stats.atk,hp=stats.hp,spd=stats.spd,basePower=Math.floor(atk*1.25+hp*.08+spd*2.5),power=Math.floor(basePower*(1+stats.signaturePowerBonus));const nextCost=level<100?levelCost(level):0,shardCost=rank<6?awakeningCosts[rank]:0;
+  function characterUpgradeCost(currentLevel){return Math.round(200*currentLevel*1.25/10)*10}
+  function renderInspector(){if(!inspectingId)return;const c=characters.find(item=>item.id===inspectingId);if(!c)return;const p=progressionFor(c.id),rank=p.awakening,level=p.level,upgradeLevel=p.upgradeLevel,stats=characterStats(c),atk=stats.atk,hp=stats.hp,spd=stats.spd,def=stats.def,power=stats.power;const nextCost=level<100?levelCost(level):0,shardCost=rank<6?awakeningCosts[rank]:0;
     setCharacterImage($('#inspector-portrait'),c);$('#inspector-portrait').alt=c.name;decorateMotionPortrait($('#inspector-portrait'),c,$('.inspector-art'));$('#inspector-name').textContent=c.name;$('#inspector-title').textContent=c.title;$('#inspector-lore').textContent=c.lore;$('#inspector-rarity').textContent=`${c.rarity} · ${c.element.toUpperCase()}`;$('#verified-player-id-text').textContent=`S1 VERIFIED // ${state.playerId}`;$('#creator-badge').classList.toggle('hidden',!state.creatorBadge);$('.inspector-art').style.setProperty('--rarity-color',rarityColor(c.rarity));$('.inspector-art').classList.toggle('error-inspector',c.rarity==='ERROR');$('#inspector-level').textContent=String(level);$('#inspector-awakening').textContent=rank?`A${rank} · ${'★'.repeat(rank)}`:'A0 · UNAWAKENED';setBarFill('#level-progress-bar',level-1,99);
-    $('#stat-atk').textContent=atk.toLocaleString();$('#stat-hp').textContent=hp.toLocaleString();$('#stat-spd').textContent=spd.toLocaleString();$('#stat-power').textContent=power.toLocaleString();setBarFill('#bar-atk',atk,1800);setBarFill('#bar-hp',hp,13000);setBarFill('#bar-spd',spd,850);renderWeaponSlot(c);
+    $('#stat-atk').textContent=atk.toLocaleString();$('#stat-hp').textContent=hp.toLocaleString();$('#stat-spd').textContent=spd.toLocaleString();$('#stat-def').textContent=def.toLocaleString();$('#stat-power').textContent=power.toLocaleString();setBarFill('#bar-atk',atk,1800);setBarFill('#bar-hp',hp,13000);setBarFill('#bar-spd',spd,850);setBarFill('#bar-def',def,1000);renderWeaponSlot(c);
+    $('#character-upgrade-level').textContent=`Lv.${upgradeLevel} / ${economy.characterUpgrade.maxLevel}`;
+    const upgradeButton=$('#character-upgrade');
+    if(upgradeLevel>=economy.characterUpgrade.maxLevel){upgradeButton.textContent='MAX UPGRADE RANK';upgradeButton.disabled=true}
+    else{const cost=characterUpgradeCost(upgradeLevel);upgradeButton.textContent=`UPGRADE TO Lv.${upgradeLevel+1} · ${cost.toLocaleString()} DUST`;upgradeButton.disabled=!state.collection[c.id]||state.dust<cost}
     $('#level-action-label').textContent=level<100?`LEVEL UP · Lv.${level} → ${level+1}`:'MAX LEVEL REACHED';$('#level-cost').textContent=level<100?`${nextCost.toLocaleString()} DUST · ${state.dust.toLocaleString()} AVAILABLE`:'Lv.100';const levelButton=$('#level-up');levelButton.disabled=level>=100||state.dust<nextCost;
     $('#awaken-action-label').textContent=rank<6?`AWAKEN · ĐỘT PHÁ · A${rank+1}`:'AWAKENING MAX · A6';$('#awaken-cost').textContent=rank<6?`${shardCost} SHARDS · ${p.shards} AVAILABLE`:'All constellations unlocked';$('#awaken').disabled=rank>=6||p.shards<shardCost;$('#shard-count').textContent=`${p.shards} SHARDS`;
     const passives=$('#passive-list');passives.innerHTML='';c.awakeningPassives.forEach((description,i)=>{const item=document.createElement('div');item.className=`passive-item${i<rank?' unlocked':''}`;item.innerHTML=`<b>${i<rank?'✦':'◇'} A${i+1} · ${i<rank?'UNLOCKED':'LOCKED'}</b>${escapeHtml(description)}`;passives.append(item)})
   }
   function awardLevel(){if(!inspectingId)return;const p=ensureProgression(inspectingId),cost=levelCost(p.level);if(p.level>=100){showToast('This character has reached Lv.100.');return}if(state.dust<cost){showToast(`Need ${cost.toLocaleString()} Starlight Dust.`);return}state.dust-=cost;p.level++;save();renderResources();renderInspector();playTone(590,.18,'triangle',.04,880);showToast(`${characters.find(c=>c.id===inspectingId).name} reached Lv.${p.level}.`)}
+  function upgradeCharacter(){if(!inspectingId)return;syncStateFromStorage();if(!state.collection[inspectingId]){showToast('Only owned characters can be upgraded.');return}const progression=ensureProgression(inspectingId),level=progression.upgradeLevel,cost=characterUpgradeCost(level);if(level>=economy.characterUpgrade.maxLevel){showToast('This character reached the maximum upgrade rank.');return}if(state.dust<cost){showToast(`Need ${cost.toLocaleString()} Starlight Dust for the next upgrade.`);return}state.dust-=cost;progression.upgradeLevel++;save();renderResources();renderInspector();renderArchive();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#pvp-modal').classList.contains('hidden'))pvpRenderRoster();showToast(`${characters.find(character=>character.id===inspectingId).name} upgraded to Lv.${progression.upgradeLevel}.`);playTone(620,.2,'triangle',.05,1020)}
   function awardAwakening(){if(!inspectingId)return;const p=ensureProgression(inspectingId);if(p.awakening>=6){showToast('This constellation is fully awakened.');return}const cost=awakeningCosts[p.awakening];if(p.shards<cost){showToast(`Need ${cost} duplicate shards to awaken.`);return}p.shards-=cost;p.awakening++;save();renderResources();renderInspector();renderArchive();screenShake(5);spawnBurst(innerWidth*.5,innerHeight*.48,'#ffe18a',90);playImpact();showToast(`${characters.find(c=>c.id===inspectingId).name} awakened to A${p.awakening}!`)}
   function selectBanner(id){if(busy)return;const next=banners.find(b=>b.id===id);if(!next||next.id===state.bannerId)return;state.bannerId=id;renderBanner();renderBannerRateDetails();save();spawnBurst(innerWidth*.5,innerHeight*.43,next.colors[0],36,1);playTone(420,.18,'sine',.03,690)}
   function showToast(text){const el=$('#toast');el.textContent=text;el.classList.add('show');clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>el.classList.remove('show'),2400)}
@@ -1180,6 +1282,13 @@
   $('#giftcode-input').addEventListener('keydown',event=>{if(event.key==='Enter')redeemGiftcode()});
   $('#pvp-open').addEventListener('click',pvpOpenArena);$('#pvp-close').addEventListener('click',pvpCloseArena);
   $('#pvp-leaderboard-open').addEventListener('click',openPvpLeaderboard);$('#pvp-leaderboard-refresh').addEventListener('click',refreshPvpLeaderboard);
+  $('#pvp-leaderboard-modal').addEventListener('click',event=>{
+    const tab=event.target.closest('button[data-leaderboard-view]');
+    if(tab){const view=tab.dataset.leaderboardView;document.querySelectorAll('[data-leaderboard-view]').forEach(button=>{const active=button===tab;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active))});$('#pvp-leaderboard-ranking-view').classList.toggle('hidden',view!=='ranking');$('#pvp-rank-rewards-view').classList.toggle('hidden',view!=='rewards');if(view==='rewards')renderPvpRankRewards();return}
+    const claim=event.target.closest('button[data-rank-reward]');if(claim){claimPvpRankReward(claim.dataset.rankReward);return}
+    const player=event.target.closest('button[data-player-uid]');if(player&&!player.disabled)renderShowcaseTeam(player.dataset.playerUid)
+  });
+  $('#showcase-team-modal').addEventListener('click',event=>{if(event.target===$('#showcase-team-modal'))closeModal('showcase-team-modal')});
   $('#pvp-roster-grid').addEventListener('click',event=>{const card=event.target.closest('button[data-character]');if(card)pvpToggleRosterCharacter(card.dataset.character)});
   $('#pvp-create-room').addEventListener('click',pvpCreateRoom);$('#pvp-join-room').addEventListener('click',pvpJoinRoom);$('#pvp-practice').addEventListener('click',pvpStartPractice);
   $('#pvp-room-input').addEventListener('keydown',event=>{if(event.key==='Enter')pvpJoinRoom()});
@@ -1196,7 +1305,7 @@
   $('#raid-stage-list').addEventListener('click',event=>{const button=event.target.closest('button[data-stage]');if(!button||button.disabled)return;selectedRaidStage=Number(button.dataset.stage);raidResultMessage='';renderRaidStages();renderRaidSquad();updateFarmTimers()});
   $('#banner-selector').addEventListener('click',e=>{const tab=e.target.closest('[data-banner]');if(tab)selectBanner(tab.dataset.banner)});
   $('#archive-open').addEventListener('click',()=>{renderArchive();openModal('archive-modal')});$('#rates-open').addEventListener('click',()=>{renderBannerRateDetails();openModal('rates-modal')});
-  $('#level-up').addEventListener('click',awardLevel);$('#awaken').addEventListener('click',awardAwakening);
+  $('#level-up').addEventListener('click',awardLevel);$('#character-upgrade').addEventListener('click',upgradeCharacter);$('#awaken').addEventListener('click',awardAwakening);
   $('#rarity-filters').addEventListener('click',e=>{const b=e.target.closest('[data-rarity]');if(!b)return;activeFilter=b.dataset.rarity;document.querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));renderArchive()});
   document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeModal(b.dataset.close)));
   document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m){if(m.id==='pvp-modal')pvpCloseArena();else closeModal(m.id)}}));
@@ -1204,7 +1313,7 @@
   $('#continue').addEventListener('click',finishReveal);$('#secret-close').addEventListener('click',closeSecret);
   $('#secret-overlay').addEventListener('click',e=>{if(!e.target.closest('#secret-close'))closeSecret()});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))closeModal('pvp-leaderboard-modal');else if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();else document.querySelectorAll('.modal').forEach(m=>{if(m.id!=='account-modal')m.classList.add('hidden')});clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
-  window.addEventListener('storage',event=>{if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector()});
+  window.addEventListener('storage',event=>{if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector();if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf()});
   initializePortraitMotion();initializeDevToolsProtection();resize();window.addEventListener('resize',resize,{passive:true});renderBanner();renderBannerRateDetails();renderResources();save();if(integrityViolation){integrityViolation=false;showIntegrityWarning()}requestAnimationFrame(frame);
   window.addEventListener('astra-firebase-ready',initializeFirebaseAccount,{once:true});
   if(window.ASTRA_FIREBASE_SDK||window.ASTRA_FIREBASE_ERROR)initializeFirebaseAccount();
