@@ -11,7 +11,7 @@
   let integrityViolation=false;
   let adminAuthenticated=false,logoTapTimes=[];
   let securityLocked=false,securityConsoleProbeActive=false,securityLockStartedAt=0,securityLockdownTimer=0,securityBaseWidthDelta=0,securityBaseHeightDelta=0;
-  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudAuthBusy=false,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
+  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
   try{localSaveExistedAtBoot=!!localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not inspect local save availability:',error)}
   const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
   const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
@@ -73,7 +73,7 @@
   function checksumFor(value){return fnv1a(`${INTEGRITY_DOMAIN_SEED}:${JSON.stringify([7,checksumForV6(value)])}`)}
   function lockdownForDevTools(){if(securityLocked||adminAuthenticated)return;securityLocked=true;securityLockStartedAt=performance.now();document.body.classList.add('security-locked');const overlay=$('#security-lockdown');overlay.classList.remove('hidden');overlay.setAttribute('aria-hidden','false')}
   function resumeAfterDevTools(){if(!securityLocked)return;const pausedFor=performance.now()-securityLockStartedAt;securityLocked=false;securityConsoleProbeActive=false;if(phase==='cutscene')cutsceneStarted+=pausedFor;if(raidBattle)raidBattle.startedAt+=pausedFor;if(worldBossBattle)worldBossBattle.startedAt+=pausedFor;if(pvpArena.match&&pvpArena.match.phase!=='finished'){pvpArena.match.turnDeadline+=pausedFor;if(pvpArena.role==='host'||pvpArena.role==='practice')pvpBroadcastMatch()}document.body.classList.remove('security-locked','security-admin-login');const overlay=$('#security-lockdown');overlay.classList.add('hidden');overlay.setAttribute('aria-hidden','true')}
-  function securityDimensionsShowDevTools(){if(adminAuthenticated||document.hidden)return false;const touch=window.matchMedia('(pointer: coarse)').matches&&(innerWidth<1100||innerHeight<800),mobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);if(touch||mobile||window.visualViewport&&Math.abs(window.visualViewport.scale-1)>.08)return false;return outerWidth-innerWidth-securityBaseWidthDelta>160||outerHeight-innerHeight-securityBaseHeightDelta>160}
+  function securityDimensionsShowDevTools(){if(adminAuthenticated||document.hidden||navigator.maxTouchPoints>0||window.innerWidth<=1024)return false;const touch=window.matchMedia('(pointer: coarse)').matches&&(innerWidth<1100||innerHeight<800),mobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);if(touch||mobile||window.visualViewport&&Math.abs(window.visualViewport.scale-1)>.08)return false;return outerWidth-innerWidth-securityBaseWidthDelta>160||outerHeight-innerHeight-securityBaseHeightDelta>160}
   function checkDevToolsState(){if(adminAuthenticated){resumeAfterDevTools();return}if(securityDimensionsShowDevTools()){lockdownForDevTools();return}if(!securityConsoleProbeActive)resumeAfterDevTools()}
   function initializeDevToolsProtection(){
     securityBaseWidthDelta=outerWidth-innerWidth;securityBaseHeightDelta=outerHeight-innerHeight;
@@ -261,9 +261,8 @@
   }
   function applyCloudSave(payload,uid){
     if(!hasValidIntegrity(payload))throw new Error('Cloud save integrity verification failed.');
-    const serialized=JSON.stringify(payload);
-    localStorage.setItem(SAVE_KEY,serialized);localStorage.setItem(CLOUD_OWNER_KEY,uid);
-    cloudLastSaveIntegrity=payload.integrity;window.location.reload()
+    localStorage.setItem(SAVE_KEY,JSON.stringify(payload));localStorage.setItem(CLOUD_OWNER_KEY,uid);
+    state=loadState();renderAll();cloudLastSaveIntegrity=payload.integrity
   }
   async function cloudImportLocalSave(){
     if(!cloudUser)return;
@@ -271,7 +270,11 @@
     try{localPayload=JSON.parse(localStorage.getItem(SAVE_KEY)||'null')}catch(error){accountStatus('LOCAL SAVE CANNOT BE PARSED.',true);return}
     if(!hasValidIntegrity(localPayload)){accountStatus('LOCAL SAVE FAILED INTEGRITY CHECK. IT WAS NOT UPLOADED.',true);return}
     $('#account-import-local').disabled=true;accountStatus('IMPORTING VERIFIED LOCAL SAVE…');
-    try{await cloudSaveNow(cloudPayload());localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);window.location.reload()}
+    try{
+      state=loadState();await cloudSaveNow(cloudPayload());localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);
+      resetAccountForm();setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');renderAll();
+      await cloudConnectUser(cloudUser)
+    }
     catch(error){$('#account-import-local').disabled=false;accountStatus(`IMPORT FAILED · ${cloudErrorMessage(error)}`,true);console.error('Local save migration failed:',error)}
   }
   async function cloudConnectUser(user){
@@ -284,27 +287,29 @@
       cloudUsername=email.endsWith('@astra.game')?email.slice(0,-'@astra.game'.length):user.displayName||'PLAYER';
       if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}
       const reference=cloudSdk.doc(cloudSdk.db,'users',user.uid),snapshot=await cloudSdk.getDoc(reference),ownerUid=localStorage.getItem(CLOUD_OWNER_KEY);
+      let shouldInitializeCloudSave=false;
       if(snapshot.exists()){
         const profile=snapshot.data();
         if(profile.isBanned===true){cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
         if(profile.savedState){
           if(!hasValidIntegrity(profile.savedState)){accountStatus('CLOUD SAVE FAILED INTEGRITY CHECK. CONTACT SUPPORT.',true);console.error('Cloud save failed client integrity validation.');await cloudSdk.signOut(cloudSdk.auth);return}
           const current=cloudPayload();
-          if(profile.savedState.integrity!==current.integrity||ownerUid!==user.uid){applyCloudSave(profile.savedState,user.uid);return}
+          if(profile.savedState.integrity!==current.integrity||ownerUid!==user.uid)applyCloudSave(profile.savedState,user.uid);
           cloudLastSaveIntegrity=profile.savedState.integrity
         }else if(localSaveCanMigrate(user.uid)){
           cloudUser=user;showLocalMigrationPrompt(cloudUsername);return
         }else{
           if(ownerUid&&ownerUid!==user.uid)state=freshState();
           cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
-          await cloudSaveNow();window.location.reload();return
+          shouldInitializeCloudSave=true
         }
       }else{
         if(localSaveCanMigrate(user.uid)){cloudUser=user;showLocalMigrationPrompt(cloudUsername);return}
         if(ownerUid&&ownerUid!==user.uid)state=freshState();
         cloudUser=user;localStorage.setItem(CLOUD_OWNER_KEY,user.uid);
-        await cloudSaveNow();window.location.reload();return
+        shouldInitializeCloudSave=true
       }
+      if(shouldInitializeCloudSave)await cloudSaveNow();
       cloudUser=user;setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');
       cloudSnapshotUnsubscribe=cloudSdk.onSnapshot(reference,change=>{
         if(!change.exists())return;
@@ -334,7 +339,7 @@
         try{await reserveCloudUsername(credential.user,username)}
         catch(error){await cloudSdk.deleteUser(credential.user);throw error}
       }else credential=await cloudSdk.signInWithEmailAndPassword(cloudSdk.auth,email,password);
-      $('#account-password').value='';cloudAuthBusy=false;await cloudConnectUser(credential.user)
+      $('#account-password').value='';cloudAuthBusy=false;authInitialized=true;lastAuthUid=credential.user.uid;await cloudConnectUser(credential.user)
     }catch(error){
       cloudAuthBusy=false;$('#account-password').value='';accountStatus(`AUTHENTICATION FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase account authentication failed:',error)
     }finally{submit.disabled=false;$('#account-mode').disabled=false}
@@ -345,6 +350,9 @@
     $('#account-submit').disabled=false;$('#account-mode').disabled=false;accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.');
     cloudSdk.onAuthStateChanged(cloudSdk.auth,user=>{
       if(cloudAuthBusy)return;
+      const nextUid=user?user.uid:null;
+      if(authInitialized&&nextUid===lastAuthUid)return;
+      authInitialized=true;lastAuthUid=nextUid;
       if(user)cloudConnectUser(user).catch(error=>{accountStatus(`CLOUD LOGIN FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud account initialization failed:',error)});
       else{cloudUser=null;cloudUsername='';cloudAdminClaim=false;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
     },error=>{accountStatus(`AUTH STATE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase auth listener failed:',error)})
@@ -354,7 +362,7 @@
     const button=$('#account-logout');button.disabled=true;
     try{
       if(cloudSavePending)await cloudSaveNow();
-      await cloudSdk.signOut(cloudSdk.auth);window.location.reload()
+      await cloudSdk.signOut(cloudSdk.auth)
     }catch(error){accountStatus(`LOGOUT SAVE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Could not finish cloud logout:',error);button.disabled=false}
   }
   function saveToBase64(payload){
@@ -384,11 +392,9 @@
       const raw=decodeSaveTransfer($('#save-import-code').value),payload=JSON.parse(raw);
       if(!hasValidIntegrity(payload))throw new Error('Integrity check failed. The save is invalid or has been modified.');
       localStorage.setItem(SAVE_KEY,raw);
-      if(cloudUser){
-        state=loadState();save();await cloudSaveNow();localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)
-      }
-      status.textContent='Save verified. Reloading with the imported profile...';
-      window.location.reload()
+      state=loadState();save();if(cloudUser){await cloudSaveNow();localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)}
+      status.textContent='Save verified and imported. The game has been updated.';
+      renderAll();$('#transfer-modal').classList.add('hidden')
     }catch(error){
       status.textContent=error instanceof SyntaxError?'The supplied text is not valid save JSON.':error.message;
       if(!(error instanceof SyntaxError))console.warn('Save import rejected:',error)
@@ -407,6 +413,13 @@
   function syncStateFromStorage(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const latest=loadState();state=latest;if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}return true}catch(error){console.warn('Could not synchronize saved game state:',error);return false}}
   function showIntegrityWarning(){$('#integrity-warning').textContent='SYSTEM INTEGRITY VIOLATION: TAMPERED SAVE RESET';$('#integrity-warning').classList.remove('hidden')}
   function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
+  function renderAll(){
+    renderBanner();renderBannerRateDetails();renderResources();renderPvpRating();
+    if(!$('#archive-modal').classList.contains('hidden'))renderArchive();
+    if(!$('#rift-modal').classList.contains('hidden'))renderFarm();
+    if(!$('#pvp-modal').classList.contains('hidden'))pvpRenderRoster();
+    if(!$('#admin-console-modal').classList.contains('hidden')&&adminAuthenticated)renderAdminConsole()
+  }
   function utcDay(){return new Date().toISOString().slice(0,10)}
   function renderDailyClaim(){const button=$('#daily-claim'),claimed=state.dailyClaimDate===utcDay(),remaining=new Date();remaining.setUTCHours(24,0,0,0);const seconds=Math.max(0,Math.ceil((remaining.getTime()-Date.now())/1000)),hours=String(Math.floor(seconds/3600)).padStart(2,'0'),minutes=String(Math.floor(seconds%3600/60)).padStart(2,'0');button.disabled=claimed;button.classList.toggle('claimed',claimed);button.querySelector('b').textContent=claimed?'CLAIMED':'DAILY CLAIM';button.querySelector('small').textContent=claimed?`RESET IN ${hours}H ${minutes}M`:'READY TO CLAIM'}
   function weaponById(id){return weapons.find(weapon=>weapon.id===id)||null}
