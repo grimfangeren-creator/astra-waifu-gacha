@@ -518,3 +518,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .showcase-team-panel{width:100%;max-height:calc(100dvh - 16px);padding:14px}
   .showcase-team-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 }
+.topbar,.mode-dock,.modal,.account-modal,.admin-modal,.skip-cutscene{backdrop-filter:blur(5px)!important;-webkit-backdrop-filter:blur(5px)!important}
+.modal-panel,.pvp-panel,.leaderboard-panel,.transfer-panel,.giftcode-panel,.account-panel,.menu-panel,.showcase-team-panel,.weapon-drop-panel,.admin-panel,.summon-copy{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+@keyframes pvp-anomaly{to{opacity:.82;transform:translateY(-1px)}}
+@keyframes security-pulse{to{opacity:.62;transform:scale(.96)}}
+body.low-fx *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body.low-fx #effects{display:none!important}
+body.low-fx .summon-art:before,body.low-fx .summon-art:after,body.low-fx .summon-area.error-banner-active .summon-art:after,
+body.low-fx .orbit,body.low-fx .sigil,body.low-fx .star,body.low-fx .secret-backdrop,body.low-fx .secret-content:after,
+body.low-fx .live2d-portrait,body.low-fx .live2d-foil,body.low-fx .live2d-energy,body.low-fx .result-card,body.low-fx .result-card .card-face,
+body.low-fx .world-boss-aura,body.low-fx .world-boss-stage.battle-active .world-boss-unit,body.low-fx .world-boss-damage,
+body.low-fx .weapon-drop-spark,body.low-fx .pvp-anomaly,body.low-fx .error-code-stream{animation:none!important}
+body.low-fx .summon-art:before,body.low-fx .summon-art:after,body.low-fx .orbit,body.low-fx .sigil,body.low-fx .star,body.low-fx .secret-content:after{display:none!important}
+body.low-fx .live2d-portrait,body.low-fx .world-boss-aura{filter:none!important}
+body.low-fx.error-glitch .cutscene-hud:after{display:none!important;animation:none!important}

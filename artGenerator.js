@@ -33,7 +33,7 @@
     for(let i=0;i<4;i++){x.beginPath();x.arc(256,277,100+i*43,0,Math.PI*2);x.stroke()}
     for(let i=0;i<10;i++){const a=i*Math.PI/5;x.beginPath();x.moveTo(256+Math.cos(a)*188,277+Math.sin(a)*188);x.lineTo(256+Math.cos(a)*224,277+Math.sin(a)*224);x.stroke()}
     x.restore();
-    for(let i=0;i<24;i++){const px=(i*173+index*61)%W,py=(i*109+index*83)%H,r=(i%3)+1;x.globalAlpha=.22+(i%4)*.1;x.fillStyle=i%2?'#ffffff':color;x.beginPath();x.arc(px,py,r,0,Math.PI*2);x.fill()}
+    for(let i=0;i<12;i++){const px=(i*173+index*61)%W,py=(i*109+index*83)%H,r=(i%3)+1;x.globalAlpha=.22+(i%4)*.1;x.fillStyle=i%2?'#ffffff':color;x.beginPath();x.arc(px,py,r,0,Math.PI*2);x.fill()}
     x.globalAlpha=1;
     if(tier==='SSR')drawWings(x,index,color);
     drawMagic(x,index,elementColor,tier);
@@ -59,7 +59,7 @@
     }
     x.globalAlpha=.18;x.strokeStyle=elementColor;x.lineWidth=1;
     for(let i=0;i<7;i++){const y=55+i*58;x.beginPath();x.moveTo(0,y);x.lineTo(W,y+Math.sin(index+i)*22);x.stroke()}
-    for(let i=0;i<30;i++){
+    for(let i=0;i<15;i++){
       const px=(i*173+index*47)%W,py=(i*97+index*131)%H,r=2+(i%5)*1.6;
       x.globalAlpha=.1+(i%4)*.045;x.fillStyle=i%3===0?'#fff':elementColor;x.beginPath();x.arc(px,py,r,0,Math.PI*2);x.fill();
     }
