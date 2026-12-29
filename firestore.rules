@@ -1,12 +1,17 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function creatorAccount() {
+      return request.auth != null
+        && request.auth.uid == "dVEF76RyhLZG3x8HQQY6xQ7mDiI2";
+    }
+
     function signedIn() {
       return request.auth != null;
     }
 
     function cloudAdmin() {
-      return signedIn() && request.auth.token.admin == true;
+      return signedIn() && (creatorAccount() || request.auth.token.admin == true);
     }
 
     function validOwnUsername(username) {
@@ -107,22 +112,22 @@ service cloud.firestore {
       }
 
       allow get, list: if signedIn();
-      allow create, update: if validLeaderboardEntry();
-      allow delete: if false;
+      allow create, update: if cloudAdmin() || validLeaderboardEntry();
+      allow delete: if cloudAdmin();
     }
 
     match /usernames/{username} {
       allow get: if signedIn();
-      allow list: if false;
-      allow create: if signedIn()
+      allow list: if cloudAdmin();
+      allow create: if cloudAdmin() || (signedIn()
         && validOwnUsername(username)
         && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.username == username;
-      allow delete: if signedIn()
+        && request.resource.data.username == username);
+      allow update: if cloudAdmin();
+      allow delete: if cloudAdmin() || (signedIn()
         && resource.data.uid == request.auth.uid
-        && validOwnUsername(username);
-      allow update: if false;
+        && validOwnUsername(username));
     }
 
     match /{document=**} {

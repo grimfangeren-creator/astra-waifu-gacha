@@ -3,7 +3,7 @@
   const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules,economy}=window.GACHA_DATA;
   const byRarity=Object.fromEntries(['R','SR','SSR','SECRET','ERROR'].map(r=>[r,characters.filter(c=>c.rarity===r)]));
   const worldBossCharacters=characters.filter(character=>['SSR','SECRET','ERROR'].includes(character.rarity));
-  const SAVE_KEY='waifu_gacha_s1_verified',SAVE_VERSION=9,CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
+  const SAVE_KEY='waifu_gacha_s1_verified',SAVE_VERSION=9,CLOUD_CREATOR_UID='dVEF76RyhLZG3x8HQQY6xQ7mDiI2',CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
   const PVP_BAN_MS=15000,PVP_TURN_MS=20000;
   const INTEGRITY_DOMAIN_SEED='astra:s1:archive-integrity:7:9f3b7c2d';
   const CLOUD_OWNER_KEY=`${SAVE_KEY}:owner`;
@@ -745,12 +745,13 @@
     if(!characterSelect.options.length)characters.forEach(character=>{const option=document.createElement('option');option.value=character.id;option.textContent=`${character.name} · ${character.rarity}`;characterSelect.append(option)});
     if(!weaponSelect.options.length)weapons.forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity}`;weaponSelect.append(option)})
   }
+  function canManageCloudPlayers(){return !!cloudUser&&(cloudUser.uid===CLOUD_CREATOR_UID||cloudAdminClaim)}
   function renderCloudPlayerManager(){
     populateCloudManagerOptions();
     const status=$('#cloud-manager-status'),refresh=$('#cloud-player-refresh');
-    refresh.disabled=!cloudAdminClaim||!cloudUser;
+    refresh.disabled=!canManageCloudPlayers();
     if(!cloudUser){status.textContent='SIGN IN TO AN ADMINISTRATOR ACCOUNT.';return}
-    if(!cloudAdminClaim){status.textContent='CLOUD ADMIN CLAIM REQUIRED · SHA-256 LOGIN ALONE CANNOT AUTHORIZE CLOUD WRITES.';return}
+    if(!canManageCloudPlayers()){status.textContent='CLOUD ADMIN CLAIM REQUIRED · SHA-256 LOGIN ALONE CANNOT AUTHORIZE CLOUD WRITES.';return}
     if(!cloudPlayers.length&&status.textContent.startsWith('CREATOR AUTHENTICATION'))status.textContent='PRESS REFRESH TO LOAD PLAYER DIRECTORY.'
   }
   function renderCloudPlayerList(){
@@ -789,7 +790,7 @@
     if(!cloudUser||!cloudSdk){status.textContent='SIGN IN TO AN ADMINISTRATOR ACCOUNT.';return}
     try{
       const token=await cloudSdk.getIdTokenResult(cloudUser,true);cloudAdminClaim=token.claims.admin===true;
-      if(!cloudAdminClaim){status.textContent='DENIED · THIS ACCOUNT HAS NO SERVER-VERIFIED ADMIN CLAIM.';renderCloudPlayerManager();return}
+      if(!canManageCloudPlayers()){status.textContent='DENIED · THIS ACCOUNT HAS NO SERVER-VERIFIED ADMIN CLAIM.';renderCloudPlayerManager();return}
       status.textContent='LOADING REGISTERED ACCOUNTS…';
       const directory=await cloudSdk.getDocs(cloudSdk.collection(cloudSdk.db,'users'));
       cloudPlayers=directory.docs.map(document=>{
@@ -798,16 +799,17 @@
         return {uid:document.id,username:data.username||'unknown',gems:Number(data.gems)||0,dust:Number(data.dust)||0,highTierCount,pvpRating:Number(data.pvpRating)||0,isBanned:data.isBanned===true,banReason:data.banReason||''}
       }).sort((a,b)=>a.username.localeCompare(b.username));
       if(!cloudPlayers.some(player=>player.uid===cloudSelectedPlayer))cloudSelectedPlayer='';
-      status.textContent=`${cloudPlayers.length} ACCOUNT${cloudPlayers.length===1?'':'S'} LOADED · FIRESTORE ADMIN CLAIM VERIFIED`;
+      status.textContent=`${cloudPlayers.length} ACCOUNT${cloudPlayers.length===1?'':'S'} LOADED · CLOUD ADMIN ACCESS VERIFIED`;
       renderCloudPlayerList()
     }catch(error){status.textContent=`DIRECTORY ERROR · ${cloudErrorMessage(error)}`;console.error('Could not load cloud player directory:',error)}
   }
   async function manageCloudPlayer(action,details={}){
-    if(!cloudSdk||!cloudUser||!cloudAdminClaim||!cloudSelectedPlayer){$('#cloud-manager-status').textContent='SELECT A PLAYER WITH CLOUD ADMIN ACCESS.';return}
+    if(!cloudSdk||!cloudUser||!canManageCloudPlayers()||!cloudSelectedPlayer){$('#cloud-manager-status').textContent='SELECT A PLAYER WITH CLOUD ADMIN ACCESS.';return}
     const status=$('#cloud-manager-status');status.textContent='APPLYING FIRESTORE ADMIN CHANGE…';
     try{
       const token=await cloudSdk.getIdTokenResult(cloudUser,true);
-      if(token.claims.admin!==true){cloudAdminClaim=false;status.textContent='DENIED · THIS ACCOUNT HAS NO SERVER-VERIFIED ADMIN CLAIM.';renderCloudPlayerManager();return}
+      cloudAdminClaim=token.claims.admin===true;
+      if(!canManageCloudPlayers()){status.textContent='DENIED · THIS ACCOUNT HAS NO SERVER-VERIFIED ADMIN CLAIM.';renderCloudPlayerManager();return}
       const reference=cloudSdk.doc(cloudSdk.db,'users',cloudSelectedPlayer),snapshot=await cloudSdk.getDoc(reference);
       if(!snapshot.exists())throw new Error('Player account was not found.');
       const previous=snapshot.data();
