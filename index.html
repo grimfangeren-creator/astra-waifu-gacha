@@ -4,11 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090a0f">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>ASTRA // Waifu Summoning</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=25">
+  <script>
+    const astraCacheParam=`?t=${Date.now()}`;
+    document.write(`<link rel="stylesheet" href="style.css${astraCacheParam}">`);
+    function loadAstraScript(path){document.write(`<script src="${path}${astraCacheParam}"><\/script>`)}
+  </script>
 </head>
 <body>
   <canvas id="effects" aria-hidden="true"></canvas>
@@ -430,8 +437,7 @@
     </section>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="data.js?v=25"></script>
-  <script src="artGenerator.js?v=25"></script>
+  <script>loadAstraScript('data.js');loadAstraScript('artGenerator.js');</script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js?v=25" crossorigin="anonymous"></script>
   <script type="module">
     try {
@@ -447,6 +453,6 @@
     }
     window.dispatchEvent(new Event('astra-firebase-ready'));
   </script>
-  <script src="game.js?v=25"></script>
+  <script>loadAstraScript('game.js');</script>
 </body>
 </html>
