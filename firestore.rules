@@ -11,104 +11,217 @@ service cloud.firestore {
     }
 
     function cloudAdmin() {
-      return signedIn() && (creatorAccount() || request.auth.token.admin == true);
+      return signedIn() && (creatorAccount() || request.auth.token.get('admin', false) == true);
+    }
+
+    function isVerifiedGoogleUser() {
+      return signedIn()
+        && request.auth.token.get('email_verified', false) == true
+        && (
+          request.auth.token.firebase.sign_in_provider == 'google.com'
+          || 'google.com' in request.auth.token.firebase.get('identities', {})
+        );
     }
 
     function validOwnUsername(username) {
       return username is string
         && username.matches('^[a-z0-9]{3,24}$')
-        && request.auth.token.email == username + '@astra.game';
+        && (
+          request.auth.token.get('email', '') == username + '@astra.game'
+          || isVerifiedGoogleUser()
+        );
+    }
+
+    function validRoomCode(code) {
+      return code is string && code.matches('^ASTRA-[A-HJ-NP-Z2-9]{5}$');
     }
 
     function validPlayerFields() {
-      return request.resource.data.keys().hasOnly([
+      let data = request.resource.data;
+      let saved = data.savedState;
+      return data.keys().hasOnly([
           'username', 'gems', 'dust', 'pitySecret', 'pityError', 'inventory',
           'weapons', 'pvpRating', 'usedCodes', 'savedState', 'saveIntegrity',
-          'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'showcaseTeam', 'isBanned', 'banReason', 'updatedAt'
+          'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'pvpOpponentHistory',
+          'lastPvpRoomCode', 'showcaseTeam', 'isBanned', 'banReason', 'updatedAt'
         ])
-        && request.resource.data.username is string
-        && request.resource.data.gems is int
-        && request.resource.data.gems >= 0
-        && request.resource.data.gems <= 2000000000
-        && request.resource.data.dust is int
-        && request.resource.data.dust >= 0
-        && request.resource.data.dust <= 2000000000
-        && request.resource.data.pitySecret is int
-        && request.resource.data.pitySecret >= 0
-        && request.resource.data.pitySecret <= 120
-        && request.resource.data.pityError is int
-        && request.resource.data.pityError >= 0
-        && request.resource.data.pityError <= 300
-        && request.resource.data.inventory is map
-        && request.resource.data.weapons is map
-        && request.resource.data.pvpRating is int
-        && request.resource.data.pvpRating >= 0
-        && request.resource.data.pvpRating <= 100000
-        && request.resource.data.pvpWins is int
-        && request.resource.data.pvpWins >= 0
-        && request.resource.data.pvpMatches is int
-        && request.resource.data.pvpMatches >= request.resource.data.pvpWins
-        && request.resource.data.pvpRecentMatchIds is list
-        && request.resource.data.pvpRecentMatchIds.size() <= 100
-        && request.resource.data.usedCodes is list
-        && request.resource.data.savedState is map
-        && request.resource.data.savedState.integrityVersion in [7, 8, 9]
-        && request.resource.data.saveIntegrity is string
-        && request.resource.data.saveIntegrity == request.resource.data.savedState.integrity
-        && request.resource.data.showcaseTeam is list
-        && request.resource.data.showcaseTeam.size() <= 5;
+        && data.username is string
+        && data.username.matches('^[a-z0-9]{3,24}$')
+        && data.gems is int
+        && data.gems >= 0
+        && data.gems <= 2000000000
+        && data.dust is int
+        && data.dust >= 0
+        && data.dust <= 2000000000
+        && data.pitySecret is int
+        && data.pitySecret >= 0
+        && data.pitySecret <= 120
+        && data.pityError is int
+        && data.pityError >= 0
+        && data.pityError <= 300
+        && data.inventory is map
+        && data.weapons is map
+        && data.pvpRating is int
+        && data.pvpRating >= 0
+        && data.pvpRating <= 100000
+        && data.pvpWins is int
+        && data.pvpWins >= 0
+        && data.pvpMatches is int
+        && data.pvpMatches >= data.pvpWins
+        && data.pvpRecentMatchIds is list
+        && data.pvpRecentMatchIds.size() <= 100
+        && data.get('pvpOpponentHistory', {}) is map
+        && data.get('pvpOpponentHistory', {}).size() <= 100
+        && data.get('lastPvpRoomCode', '') is string
+        && data.usedCodes is list
+        && data.usedCodes.size() <= 50
+        && saved is map
+        && saved.integrityVersion in [7, 8, 9]
+        && data.saveIntegrity is string
+        && data.saveIntegrity == saved.integrity
+        && saved.get('gems', -1) == data.gems
+        && saved.get('dust', -1) == data.dust
+        && saved.get('pvpRating', -1) == data.pvpRating
+        && saved.get('pity', -1) == data.pitySecret
+        && saved.get('errorPity', -1) == data.pityError
+        && saved.get('creatorBadge', false) == false
+        && saved.get('forceNextRarity', '') == ''
+        && data.showcaseTeam is list
+        && data.showcaseTeam.size() <= 5
+        && data.updatedAt == request.time;
     }
 
+    function validMatchProofRoom(roomCode) {
+      let room = get(/databases/$(database)/documents/pvpRooms/$(roomCode)).data;
+      let oppUid = room.hostUid == request.auth.uid ? room.guestUid : room.hostUid;
+      let pairAfter = getAfter(/databases/$(database)/documents/pvpPairLimits/$(request.auth.uid + '_' + oppUid)).data;
+      return room.status == 'joined'
+        && room.hostUid != room.guestUid
+        && (room.hostUid == request.auth.uid || room.guestUid == request.auth.uid)
+        && request.time < room.createdAt + duration.value(24, 'h')
+        && pairAfter.uid == request.auth.uid
+        && pairAfter.opponentUid == oppUid
+        && pairAfter.lastRoomCode == roomCode
+        && pairAfter.count >= 1
+        && pairAfter.count <= 2;
+    }
+
+    function validMatchProof() {
+      let roomCode = request.resource.data.get('lastPvpRoomCode', '');
+      return validRoomCode(roomCode)
+        && !(roomCode in resource.data.get('pvpRecentMatchIds', []))
+        && validMatchProofRoom(roomCode);
+    }
+
+    function validPlayerCreate(uid) {
+      let data = request.resource.data;
+      return signedIn()
+        && request.auth.uid == uid
+        && validOwnUsername(data.username)
+        && getAfter(/databases/$(database)/documents/usernames/$(data.username)).data.uid == request.auth.uid
+        && validPlayerFields()
+        && data.isBanned == false
+        && data.banReason == ''
+        && data.gems <= 500000
+        && data.dust <= 500000
+        && data.pvpRating >= 0
+        && data.pvpRating <= 1000
+        && data.pvpWins == 0
+        && data.pvpMatches == 0
+        && data.pvpRecentMatchIds.size() == 0
+        && data.get('pvpOpponentHistory', {}).size() == 0
+        && data.get('lastPvpRoomCode', '') == '';
+    }
+
+    function validPlayerUpdate(uid) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      let prevWins = prev.get('pvpWins', 0);
+      let prevMatches = prev.get('pvpMatches', 0);
+      let prevRating = prev.get('pvpRating', 1000);
+      return signedIn()
+        && request.auth.uid == uid
+        && prev.get('isBanned', false) != true
+        && validPlayerFields()
+        && data.diff(prev).affectedKeys().hasOnly([
+          'gems', 'dust', 'pitySecret', 'pityError', 'inventory', 'weapons',
+          'pvpRating', 'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'pvpOpponentHistory',
+          'lastPvpRoomCode', 'showcaseTeam', 'usedCodes',
+          'savedState', 'saveIntegrity', 'updatedAt'
+        ])
+        && data.username == prev.username
+        && data.isBanned == prev.isBanned
+        && data.banReason == prev.banReason
+        && data.gems <= prev.get('gems', 0) + 12000
+        && data.dust <= prev.get('dust', 0) + 50000
+        && data.usedCodes.hasAll(prev.get('usedCodes', []))
+        && data.savedState.get('rankRewardsClaimed', []).hasAll(prev.savedState.get('rankRewardsClaimed', []))
+        && data.savedState.get('clearedRaidStages', []).hasAll(prev.savedState.get('clearedRaidStages', []))
+        && data.pvpRating >= prevRating
+        && data.pvpRating <= prevRating + 25
+        && data.pvpWins >= prevWins
+        && data.pvpWins <= prevWins + 1
+        && data.pvpMatches >= prevMatches
+        && data.pvpMatches <= prevMatches + 1
+        && (
+          data.pvpMatches == prevMatches
+          || (
+            data.pvpMatches == prevMatches + 1
+            && data.pvpRecentMatchIds != prev.get('pvpRecentMatchIds', [])
+            && validMatchProof()
+          )
+        )
+        && (
+          data.pvpWins == prevWins
+          || (data.pvpWins == prevWins + 1 && data.pvpMatches == prevMatches + 1)
+        )
+        && (
+          data.pvpRating == prevRating
+          || (data.pvpWins == prevWins + 1 && data.pvpMatches == prevMatches + 1)
+        );
+    }
+
+    // Private player profile: owner or admin only. No passwordHash is ever stored or permitted.
     match /users/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || cloudAdmin());
       allow list: if cloudAdmin();
-      allow create: if cloudAdmin()
-        || (signedIn()
-          && request.auth.uid == uid
-          && validOwnUsername(request.resource.data.username)
-          && validPlayerFields()
-          && request.resource.data.isBanned == false
-          && request.resource.data.banReason == '');
-      allow update: if cloudAdmin()
-        || (signedIn()
-          && request.auth.uid == uid
-          && validPlayerFields()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'gems', 'dust', 'pitySecret', 'pityError', 'inventory', 'weapons',
-            'pvpRating', 'pvpWins', 'pvpMatches', 'pvpRecentMatchIds', 'showcaseTeam', 'usedCodes',
-            'savedState', 'saveIntegrity', 'updatedAt'
-          ])
-          && request.resource.data.username == resource.data.username
-          && request.resource.data.isBanned == resource.data.isBanned
-          && request.resource.data.banReason == resource.data.banReason);
+      allow create: if cloudAdmin() || validPlayerCreate(uid);
+      allow update: if cloudAdmin() || validPlayerUpdate(uid);
       allow delete: if cloudAdmin();
     }
 
+    // Public leaderboard: strictly whitelisted public fields synchronized with users/{uid}.
     match /pvpLeaderboard/{uid} {
       function profileAfterWrite() {
         return getAfter(/databases/$(database)/documents/users/$(uid)).data;
       }
 
       function validLeaderboardEntry() {
+        let data = request.resource.data;
+        let profile = profileAfterWrite();
         return signedIn()
           && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly([
+          && data.keys().hasOnly([
             'username', 'pvpRating', 'pvpWins', 'pvpMatches', 'showcaseTeam', 'updatedAt'
           ])
-          && validOwnUsername(request.resource.data.username)
-          && request.resource.data.pvpRating is int
-          && request.resource.data.pvpRating >= 0
-          && request.resource.data.pvpRating <= 100000
-          && request.resource.data.pvpWins is int
-          && request.resource.data.pvpWins >= 0
-          && request.resource.data.pvpMatches is int
-          && request.resource.data.pvpMatches >= request.resource.data.pvpWins
-          && request.resource.data.showcaseTeam is list
-          && request.resource.data.showcaseTeam.size() <= 5
-          && profileAfterWrite().pvpRating == request.resource.data.pvpRating
-          && profileAfterWrite().pvpWins == request.resource.data.pvpWins
-          && profileAfterWrite().pvpMatches == request.resource.data.pvpMatches
-          && profileAfterWrite().showcaseTeam == request.resource.data.showcaseTeam;
+          && data.username is string
+          && data.username.matches('^[a-z0-9]{3,24}$')
+          && data.username == profile.username
+          && profile.get('isBanned', false) != true
+          && data.pvpRating is int
+          && data.pvpRating >= 0
+          && data.pvpRating <= 100000
+          && data.pvpWins is int
+          && data.pvpWins >= 0
+          && data.pvpMatches is int
+          && data.pvpMatches >= data.pvpWins
+          && data.showcaseTeam is list
+          && data.showcaseTeam.size() <= 5
+          && data.updatedAt == request.time
+          && profile.pvpRating == data.pvpRating
+          && profile.pvpWins == data.pvpWins
+          && profile.pvpMatches == data.pvpMatches
+          && profile.showcaseTeam == data.showcaseTeam;
       }
 
       allow get, list: if signedIn();
@@ -128,6 +241,108 @@ service cloud.firestore {
       allow delete: if cloudAdmin() || (signedIn()
         && resource.data.uid == request.auth.uid
         && validOwnUsername(username));
+    }
+
+    // Verified PvP room handshake to bind peer matches to real distinct Firebase UIDs.
+    match /pvpRooms/{roomCode} {
+      function userProfile() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      }
+
+      allow get: if signedIn();
+      allow list: if cloudAdmin();
+      allow create: if cloudAdmin() || (signedIn()
+        && validRoomCode(roomCode)
+        && userProfile().get('isBanned', false) != true
+        && request.resource.data.keys().hasOnly([
+          'hostUid', 'hostUsername', 'guestUid', 'guestUsername', 'status', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.hostUsername == userProfile().username
+        && request.resource.data.guestUid == ''
+        && request.resource.data.guestUsername == ''
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time);
+      allow update: if cloudAdmin() || (signedIn()
+        && userProfile().get('isBanned', false) != true
+        && resource.data.status == 'waiting'
+        && (
+          (
+            resource.data.hostUid != request.auth.uid
+            && request.time < resource.data.createdAt + duration.value(30, 'm')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'guestUid', 'guestUsername', 'status', 'updatedAt'
+            ])
+            && request.resource.data.guestUid == request.auth.uid
+            && request.resource.data.guestUsername == userProfile().username
+            && request.resource.data.status == 'joined'
+            && request.resource.data.updatedAt == request.time
+          )
+          || (
+            resource.data.hostUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && request.resource.data.status == 'closed'
+            && request.resource.data.updatedAt == request.time
+          )
+        ));
+      allow delete: if cloudAdmin() || (signedIn()
+        && resource.data.hostUid == request.auth.uid
+        && resource.data.status != 'joined');
+    }
+
+    // Server-enforced 24h anti-win-trading cap: max 2 rated PvP matches per opponent UID per 24 hours.
+    match /pvpPairLimits/{pairKey} {
+      function validPairRoom(roomCode, oppUid) {
+        let room = get(/databases/$(database)/documents/pvpRooms/$(roomCode)).data;
+        return validRoomCode(roomCode)
+          && room.status == 'joined'
+          && room.hostUid != room.guestUid
+          && (
+            (room.hostUid == request.auth.uid && room.guestUid == oppUid)
+            || (room.guestUid == request.auth.uid && room.hostUid == oppUid)
+          )
+          && request.time < room.createdAt + duration.value(24, 'h');
+      }
+
+      allow get: if signedIn() && (cloudAdmin() || pairKey.matches('^' + request.auth.uid + '_.*$'));
+      allow list: if cloudAdmin();
+      allow create: if cloudAdmin() || (signedIn()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'opponentUid', 'windowStart', 'count', 'lastRoomCode', 'updatedAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.opponentUid is string
+        && request.resource.data.opponentUid != request.auth.uid
+        && pairKey == request.auth.uid + '_' + request.resource.data.opponentUid
+        && request.resource.data.windowStart == request.time
+        && request.resource.data.count == 1
+        && request.resource.data.updatedAt == request.time
+        && validPairRoom(request.resource.data.lastRoomCode, request.resource.data.opponentUid));
+      allow update: if cloudAdmin() || (signedIn()
+        && resource.data.uid == request.auth.uid
+        && pairKey == resource.data.uid + '_' + resource.data.opponentUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'windowStart', 'count', 'lastRoomCode', 'updatedAt'
+        ])
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.opponentUid == resource.data.opponentUid
+        && request.resource.data.lastRoomCode != resource.data.lastRoomCode
+        && request.resource.data.updatedAt == request.time
+        && validPairRoom(request.resource.data.lastRoomCode, resource.data.opponentUid)
+        && (
+          (
+            request.time >= resource.data.windowStart + duration.value(24, 'h')
+            && request.resource.data.windowStart == request.time
+            && request.resource.data.count == 1
+          )
+          || (
+            request.resource.data.windowStart == resource.data.windowStart
+            && resource.data.count < 2
+            && request.resource.data.count == resource.data.count + 1
+          )
+        ));
+      allow delete: if cloudAdmin();
     }
 
     match /{document=**} {

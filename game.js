@@ -1,20 +1,32 @@
 (() => {
   'use strict';
-  const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules,economy}=window.GACHA_DATA;
-  const byRarity=Object.fromEntries(['R','SR','SSR','SECRET','ERROR'].map(r=>[r,characters.filter(c=>c.rarity===r)]));
-  const worldBossCharacters=characters.filter(character=>['SSR','SECRET','ERROR'].includes(character.rarity));
-  const SAVE_KEY='waifu_gacha_s1_verified',SAVE_VERSION=9,CLOUD_CREATOR_UID='dVEF76RyhLZG3x8HQQY6xQ7mDiI2',CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
-  const PVP_BAN_MS=15000,PVP_TURN_MS=20000;
+  function isSafeKey(key){return typeof key==='string'&&key!=='__proto__'&&key!=='constructor'&&key!=='prototype'}
+  function deepCloneFreeze(value){
+    if(Array.isArray(value))return Object.freeze(value.map(item=>deepCloneFreeze(item)));
+    if(value&&typeof value==='object'){
+      const clone={};
+      for(const key of Object.keys(value))if(isSafeKey(key))clone[key]=deepCloneFreeze(value[key]);
+      return Object.freeze(clone)
+    }
+    return value
+  }
+  const GAME_DATA=deepCloneFreeze(window.GACHA_DATA);
+  const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules,economy}=GAME_DATA;
+  const byRarity=Object.freeze(Object.fromEntries(['R','SR','SSR','SECRET','ERROR'].map(r=>[r,Object.freeze(characters.filter(c=>c.rarity===r))])));
+  const worldBossCharacters=Object.freeze(characters.filter(character=>['SSR','SECRET','ERROR'].includes(character.rarity)));
+  const SAVE_KEY='waifu_gacha_s1_verified',SAVE_VERSION=9,CLOUD_CREATOR_UID='dVEF76RyhLZG3x8HQQY6xQ7mDiI2',MAX_RESOURCE_VALUE=2000000000,CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
+  const PVP_BAN_MS=15000,PVP_TURN_MS=20000,PVP_MAX_RATED_PER_OPPONENT_24H=2,PVP_OPPONENT_WINDOW_MS=24*60*60*1000,PVP_ROOM_CODE_RE=/^ASTRA-[A-HJ-NP-Z2-9]{5}$/;
+  const DEVICE_REG_KEY='astra_device_reg_v1',DEVICE_REG_SALT='astra:s1:device-reg:v1:7a4d2c9e',DEVICE_REG_MAX_24H=2,DEVICE_REG_COOLDOWN_MS=10*60*1000,DEVICE_REG_WINDOW_MS=24*60*60*1000,AUTH_SUBMIT_COOLDOWN_MS=3000;
   const INTEGRITY_DOMAIN_SEED='astra:s1:archive-integrity:7:9f3b7c2d';
   const CLOUD_OWNER_KEY=`${SAVE_KEY}:owner`;
-  const defaults={gems:1600,dust:200,pity:0,errorPity:0,bannerId:banners[0].id,collection:{},progression:{},dailyClaimDate:'',farmGemClaimDate:'',farmGemClaims:0,expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:MAX_STAMINA,staminaUpdatedAt:Date.now(),staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',playerId:'',unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',creatorBadge:false,forceNextRarity:'',pvpRating:1000,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatches:0,pvpRewardedMatchIds:[],rankRewardsClaimed:[],redeemedGiftcodes:[]};
+  const defaults={gems:1600,dust:200,pity:0,errorPity:0,bannerId:banners[0].id,collection:{},progression:{},dailyClaimDate:'',farmGemClaimDate:'',farmGemClaims:0,expeditionSlots:['','',''],expeditionLastClaimAt:0,stamina:MAX_STAMINA,staminaUpdatedAt:Date.now(),staminaRefillDate:'',staminaRefillCount:0,clearedRaidStages:[],raidLockUntil:0,raidBattleToken:'',playerId:'',unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',creatorBadge:false,forceNextRarity:'',pvpRating:1000,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatches:0,pvpRewardedMatchIds:[],pvpOpponentHistory:{},lastPvpRoomCode:'',rankRewardsClaimed:[],redeemedGiftcodes:[]};
   let integrityViolation=false;
   let adminAuthenticated=false,logoTapTimes=[];
   let securityLocked=false,securityConsoleProbeActive=false,securityLockStartedAt=0,securityLockdownTimer=0,securityBaseWidthDelta=0,securityBaseHeightDelta=0;
-  let cloudSdk=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudAuthBusy=false,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudHydratedUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],leaderboardProfiles=new Map(),accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
+  let cloudSdk=null,cloudFirebaseError=null,cloudUser=null,cloudUsername='',cloudAdminClaim=false,cloudPvpWins=0,cloudPvpMatches=0,cloudLastPvpRoomCode='',cloudOpponentHistory={},cloudAuthBusy=false,accountGoogleBusy=false,lastAuthAttemptAt=0,authInitialized=false,lastAuthUid=null,cloudConnectingUid='',cloudHydratedUid='',cloudSaveTimer=0,cloudSavePending=false,cloudSyncing=false,cloudLastSaveIntegrity='',cloudSnapshotUnsubscribe=null,cloudSelectedPlayer=null,cloudPlayers=[],leaderboardProfiles=new Map(),accountMode='login',accountSuspended=false,localSaveExistedAtBoot=false;
   try{localSaveExistedAtBoot=!!localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not inspect local save availability:',error)}
   const pvpEmotes=[{text:'Gà thế!',image:'assets/images/error_1.png',tone:330},{text:'Out trình!',image:'assets/images/error_2.png',tone:590},{text:'Bắt bài rồi!',image:'assets/images/secret_1.png',tone:820},{text:'Hên thôi!',image:'assets/images/secret_2.png',tone:690},{text:'Toang rồi...',image:'assets/images/error_shaula_scorpion.gif',tone:220}];
-  const pvpArena={peer:null,connection:null,role:'',roomCode:'',teamIds:[],match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',};
+  const pvpArena={peer:null,connection:null,role:'',roomCode:'',roomRegistered:false,opponentUid:'',opponentUsername:'',friendly:false,friendlyReason:'',opponentMatches24h:0,match:null,timer:0,localSide:0,targetId:'',activeUnitId:'',banSubmitted:false,botTurnScheduled:0,botTimer:0,emoteReadyAt:0,lastEmoteReceivedAt:0,emoteTimers:[0,0],calloutTimer:0,cutinTimer:0,resultHandledId:'',resultMessage:''};
   let state=loadState(),currentPull=[],busy=false,activeFilter='ALL',toastTimer=0,inspectingId=null,selectedRaidStage=1,raidBattle=null,worldBossBattle=null,raidResultMessage='',lastFarmUiRefresh=0,expeditionClaimed=false;
   let phase='idle',cutsceneStarted=0,cutsceneBest='R',cutsceneHasSecret=false,cutsceneHasError=false,cutsceneStage=0,secretRevealTimer=0,revealTimer=0,revealRun=0,fakeoutDone=false,errorGlitchStarted=0,climaxStarted=false;
   let meteorColor='#55a9ff',lastTrail=0,impactDone=false,errorCanvasSnapshot=null;
@@ -123,92 +135,201 @@
     const validV9=value.integrityVersion===SAVE_VERSION&&value.integrity===checksumFor(value);
     return validV9||validV8||validV7||validV6||validV5||validV4||validV3||validV2||legacy
   }
-  function freshState(){return {...defaults,collection:{},progression:{},expeditionSlots:['','',''],clearedRaidStages:[],unlockedWeapons:[],equippedWeapons:{},staminaUpdatedAt:Date.now(),playerId:`PID-${createPlayerId()}`,worldBossId:randomWorldBossId(),worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS}}
+  function sanitizeOpponentHistory(raw,now=Date.now()){
+    const clean={};
+    if(!isRecord(raw))return clean;
+    const entries=[];
+    for(const [uid,list] of Object.entries(raw)){
+      if(!isSafeKey(uid)||!/^[A-Za-z0-9_-]{3,128}$/.test(uid)||!Array.isArray(list))continue;
+      const valid=[...new Set(list.filter(ts=>Number.isFinite(ts)&&ts>0&&ts<=now+60000&&now-ts<PVP_OPPONENT_WINDOW_MS).map(ts=>Math.floor(ts)))].sort((a,b)=>a-b).slice(-10);
+      if(valid.length)entries.push([uid,valid])
+    }
+    entries.sort((a,b)=>b[1][b[1].length-1]-a[1][a[1].length-1]);
+    for(const [uid,list] of entries.slice(0,100))clean[uid]=list;
+    return clean
+  }
+  function mergeOpponentHistory(a,b,now=Date.now()){
+    const merged={},first=sanitizeOpponentHistory(a,now),second=sanitizeOpponentHistory(b,now);
+    const keys=new Set([...Object.keys(first),...Object.keys(second)]);
+    for(const uid of keys){
+      const combined=[...(first[uid]||[]),...(second[uid]||[])];
+      if(combined.length)merged[uid]=combined
+    }
+    return sanitizeOpponentHistory(merged,now)
+  }
+  function countRecentOpponentMatches(history,opponentUid,now=Date.now()){
+    if(!opponentUid||!isRecord(history))return 0;
+    const list=history[opponentUid];
+    if(!Array.isArray(list))return 0;
+    return list.filter(ts=>Number.isFinite(ts)&&ts>0&&ts<=now+60000&&now-ts<PVP_OPPONENT_WINDOW_MS).length
+  }
+  function formatRemainingMs(ms){
+    const totalSec=Math.max(1,Math.ceil(ms/1000)),hours=Math.floor(totalSec/3600),minutes=Math.floor(totalSec%3600/60),seconds=totalSec%60;
+    if(hours>0)return `${hours} giờ ${minutes} phút`;
+    if(minutes>0)return `${minutes} phút ${String(seconds).padStart(2,'0')} giây`;
+    return `${seconds} giây`
+  }
+  function deviceRegSignature(deviceId,timestamps){
+    return fnv1a(`${DEVICE_REG_SALT}:${deviceId}:${JSON.stringify(timestamps)}`)
+  }
+  function readDeviceReg(){
+    const now=Date.now();
+    try{
+      const raw=localStorage.getItem(DEVICE_REG_KEY);
+      if(!raw)return {deviceId:`dev-${createPlayerId()}-${createPlayerId()}`,timestamps:[],tampered:false};
+      const parsed=JSON.parse(raw);
+      if(!isRecord(parsed)||parsed.v!==1||typeof parsed.deviceId!=='string'||!Array.isArray(parsed.timestamps)||typeof parsed.sig!=='string'){
+        return {deviceId:`dev-${createPlayerId()}-${createPlayerId()}`,timestamps:[now],tampered:true}
+      }
+      const cleanTs=parsed.timestamps.filter(ts=>Number.isFinite(ts)&&ts>0&&ts<=now+60000).map(ts=>Math.floor(ts)).sort((a,b)=>a-b);
+      if(parsed.sig!==deviceRegSignature(parsed.deviceId,parsed.timestamps)){
+        return {deviceId:parsed.deviceId,timestamps:[now],tampered:true}
+      }
+      return {deviceId:parsed.deviceId,timestamps:cleanTs.filter(ts=>now-ts<DEVICE_REG_WINDOW_MS).slice(-20),tampered:false}
+    }catch(error){
+      console.warn('Could not read device registration trace:',error);
+      return {deviceId:`dev-${createPlayerId()}-${createPlayerId()}`,timestamps:[now],tampered:true}
+    }
+  }
+  function writeDeviceReg(record){
+    try{
+      const timestamps=record.timestamps.slice(-20);
+      const payload={v:1,deviceId:record.deviceId,timestamps,sig:deviceRegSignature(record.deviceId,timestamps)};
+      localStorage.setItem(DEVICE_REG_KEY,JSON.stringify(payload))
+    }catch(error){console.warn('Could not save device registration trace:',error)}
+  }
+  function checkDeviceRegistrationLimit(now=Date.now()){
+    const record=readDeviceReg();
+    if(record.tampered){
+      writeDeviceReg(record);
+      return {allowed:false,reason:'tampered',waitMs:DEVICE_REG_COOLDOWN_MS,count24h:record.timestamps.length}
+    }
+    const recent=record.timestamps.filter(ts=>now-ts<DEVICE_REG_WINDOW_MS).sort((a,b)=>a-b);
+    const lastTs=recent.length?recent[recent.length-1]:0;
+    if(lastTs&&now-lastTs<DEVICE_REG_COOLDOWN_MS){
+      return {allowed:false,reason:'cooldown',waitMs:DEVICE_REG_COOLDOWN_MS-(now-lastTs),count24h:recent.length}
+    }
+    if(recent.length>=DEVICE_REG_MAX_24H){
+      return {allowed:false,reason:'daily',waitMs:Math.max(1000,DEVICE_REG_WINDOW_MS-(now-recent[0])),count24h:recent.length}
+    }
+    return {allowed:true,reason:'',waitMs:0,count24h:recent.length}
+  }
+  function recordDeviceRegistration(now=Date.now()){
+    const record=readDeviceReg();
+    const recent=record.timestamps.filter(ts=>now-ts<DEVICE_REG_WINDOW_MS);
+    recent.push(Math.floor(now));
+    record.timestamps=recent.slice(-20);
+    record.tampered=false;
+    writeDeviceReg(record)
+  }
+  function freshState(){return {...defaults,collection:{},progression:{},expeditionSlots:['','',''],clearedRaidStages:[],unlockedWeapons:[],weaponDuplicates:{},weaponRefinements:{},equippedWeapons:{},pvpRewardedMatchIds:[],pvpOpponentHistory:{},lastPvpRoomCode:'',rankRewardsClaimed:[],redeemedGiftcodes:[],staminaUpdatedAt:Date.now(),playerId:`PID-${createPlayerId()}`,worldBossId:randomWorldBossId(),worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS}}
+  function normalizeSaveObject(v,allowPrivileged=false){
+    const collection={},progression={};
+    if(isRecord(v.collection))for(const [id,count] of Object.entries(v.collection))if(isSafeKey(id)&&characters.some(c=>c.id===id)&&Number.isFinite(count)&&count>0)collection[id]=Math.min(99999,Math.floor(count));
+    if(isRecord(v.progression))for(const [id,p] of Object.entries(v.progression)){
+      if(!isSafeKey(id)||!characters.some(c=>c.id===id)||!isRecord(p))continue;
+      progression[id]={level:Number.isFinite(p.level)?Math.max(1,Math.min(100,Math.floor(p.level))):1,upgradeLevel:Number.isFinite(p.upgradeLevel)?Math.max(1,Math.min(economy.characterUpgrade.maxLevel,Math.floor(p.upgradeLevel))):1,awakening:Number.isFinite(p.awakening)?Math.max(0,Math.min(6,Math.floor(p.awakening))):0,shards:Number.isFinite(p.shards)?Math.max(0,Math.min(100000,Math.floor(p.shards))):0}
+    }
+    const expeditionSlots=Array.isArray(v.expeditionSlots)?v.expeditionSlots.slice(0,3).map(id=>collection[id]&&characters.some(c=>c.id===id)?id:''):[];
+    while(expeditionSlots.length<3)expeditionSlots.push('');
+    const savedBannerId=typeof v.bannerId==='string'?v.bannerId:typeof v.activeBanner==='string'?v.activeBanner:'';
+    const unlockedWeapons=Array.isArray(v.unlockedWeapons)?[...new Set(v.unlockedWeapons.filter(id=>typeof id==='string'&&weapons.some(weapon=>weapon.id===id)))]:[];
+    const weaponDuplicates={};
+    if(isRecord(v.weaponDuplicates))for(const [id,count] of Object.entries(v.weaponDuplicates))if(isSafeKey(id)&&weapons.some(weapon=>weapon.id===id)&&Number.isFinite(count)&&count>0)weaponDuplicates[id]=Math.min(99,Math.floor(count));
+    const weaponRefinements={};
+    if(isRecord(v.weaponRefinements))for(const [id,rank] of Object.entries(v.weaponRefinements))if(isSafeKey(id)&&weapons.some(weapon=>weapon.id===id&&weapon.signature)&&Number.isFinite(rank))weaponRefinements[id]=Math.max(1,Math.min(5,Math.floor(rank)));
+    const equippedWeapons={};
+    if(isRecord(v.equippedWeapons))for(const [characterId,weaponId] of Object.entries(v.equippedWeapons))if(isSafeKey(characterId)&&characters.some(character=>character.id===characterId)&&typeof weaponId==='string'&&unlockedWeapons.includes(weaponId))equippedWeapons[characterId]=weaponId;
+    const worldBossId=worldBossCharacters.some(character=>character.id===v.worldBossId)?v.worldBossId:randomWorldBossId();
+    const rewardedMatchIds=Array.isArray(v.pvpRewardedMatchIds)?[...new Set(v.pvpRewardedMatchIds.filter(id=>typeof id==='string'))].slice(-50):[];
+    const rewardedWins=Number.isFinite(v.pvpRewardedWins)?Math.max(0,Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedWins))):0;
+    const rewardedMatches=Number.isFinite(v.pvpRewardedMatches)?Math.max(0,Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedMatches))):Math.max(rewardedWins,Math.min(economy.pvp.dailyRewardMatches,rewardedMatchIds.length));
+    return {
+      gems:Number.isFinite(v.gems)?Math.max(0,Math.min(MAX_RESOURCE_VALUE,Math.floor(v.gems))):defaults.gems,
+      dust:Number.isFinite(v.dust)?Math.max(0,Math.min(MAX_RESOURCE_VALUE,Math.floor(v.dust))):defaults.dust,
+      pity:Number.isFinite(v.pity)?Math.max(0,Math.min(pityLimit,Math.floor(v.pity))):0,
+      errorPity:Number.isFinite(v.errorPity)?Math.max(0,Math.min(ERROR_PITY_LIMIT,Math.floor(v.errorPity))):0,
+      bannerId:['chrono','sovereign','serpent','chrono-eclipse','sovereigns-trial','serpent-wind'].includes(savedBannerId)?'celestial':banners.some(b=>b.id===savedBannerId)?savedBannerId:defaults.bannerId,
+      collection,progression,dailyClaimDate:typeof v.dailyClaimDate==='string'?v.dailyClaimDate:'',
+      farmGemClaimDate:typeof v.farmGemClaimDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.farmGemClaimDate)?v.farmGemClaimDate:'',
+      farmGemClaims:Number.isFinite(v.farmGemClaims)?Math.max(0,Math.min(economy.farm.dailyGemClaims,Math.floor(v.farmGemClaims))):0,
+      expeditionSlots,expeditionLastClaimAt:Number.isFinite(v.expeditionLastClaimAt)&&v.expeditionLastClaimAt>0?Math.floor(v.expeditionLastClaimAt):0,
+      stamina:Number.isFinite(v.stamina)?Math.max(0,Math.min(MAX_STAMINA,Math.floor(v.stamina))):MAX_STAMINA,
+      staminaUpdatedAt:Number.isFinite(v.staminaUpdatedAt)?Math.floor(v.staminaUpdatedAt):Date.now(),
+      staminaRefillDate:typeof v.staminaRefillDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.staminaRefillDate)?v.staminaRefillDate:'',
+      staminaRefillCount:Number.isFinite(v.staminaRefillCount)?Math.max(0,Math.min(99,Math.floor(v.staminaRefillCount))):0,
+      clearedRaidStages:Array.isArray(v.clearedRaidStages)?[...new Set(v.clearedRaidStages.filter(id=>riftStages.some(stage=>stage.id===id)))]:[],
+      raidLockUntil:Number.isFinite(v.raidLockUntil)?Math.floor(v.raidLockUntil):0,
+      raidBattleToken:typeof v.raidBattleToken==='string'?v.raidBattleToken.slice(0,64):'',
+      playerId:typeof v.playerId==='string'&&/^PID-[0-9A-F]{4}$/.test(v.playerId)?v.playerId:`PID-${createPlayerId()}`,
+      unlockedWeapons,weaponDuplicates,weaponRefinements,equippedWeapons,worldBossId,
+      worldBossRefreshAt:Number.isFinite(v.worldBossRefreshAt)&&v.worldBossRefreshAt>0?Math.floor(v.worldBossRefreshAt):Date.now()+WORLD_BOSS_COOLDOWN_MS,
+      worldBossCooldownUntil:Number.isFinite(v.worldBossCooldownUntil)?Math.floor(v.worldBossCooldownUntil):0,
+      worldBossBattleUntil:Number.isFinite(v.worldBossBattleUntil)?Math.floor(v.worldBossBattleUntil):0,
+      worldBossBattleToken:typeof v.worldBossBattleToken==='string'?v.worldBossBattleToken.slice(0,64):'',
+      creatorBadge:allowPrivileged&&v.creatorBadge===true,
+      forceNextRarity:allowPrivileged&&(v.forceNextRarity==='SECRET'||v.forceNextRarity==='ERROR')?v.forceNextRarity:'',
+      pvpRating:Number.isFinite(v.pvpRating)?Math.max(0,Math.min(100000,Math.floor(v.pvpRating))):defaults.pvpRating,
+      pvpRewardDate:typeof v.pvpRewardDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.pvpRewardDate)?v.pvpRewardDate:'',
+      pvpRewardedWins:rewardedWins,
+      pvpRewardedMatches:rewardedMatches,
+      pvpRewardedMatchIds:rewardedMatchIds,
+      pvpOpponentHistory:sanitizeOpponentHistory(v.pvpOpponentHistory),
+      lastPvpRoomCode:typeof v.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(v.lastPvpRoomCode)?v.lastPvpRoomCode:'',
+      rankRewardsClaimed:Array.isArray(v.rankRewardsClaimed)?[...new Set(v.rankRewardsClaimed.filter(id=>economy.rankRewards.some(reward=>reward.id===id)))]:[],
+      redeemedGiftcodes:Array.isArray(v.redeemedGiftcodes)?[...new Set(v.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()))].slice(0,50):[]
+    }
+  }
   function loadState(){
     let raw;
     try{raw=localStorage.getItem(SAVE_KEY)}catch(error){console.warn('Could not read saved game state:',error);return freshState()}
     if(!raw)return freshState();
     try{
       const v=JSON.parse(raw);
-      if(!v||typeof v!=='object'){integrityViolation=true;return freshState()}
+      if(!v||typeof v!=='object'||Array.isArray(v)){integrityViolation=true;return freshState()}
       if(!hasValidIntegrity(v)){integrityViolation=true;return freshState()}
-      const collection={},progression={};
-      if(v.collection&&typeof v.collection==='object')for(const [id,count] of Object.entries(v.collection))if(Number.isFinite(count)&&count>0)collection[id]=Math.floor(count);
-      if(v.progression&&typeof v.progression==='object')for(const [id,p] of Object.entries(v.progression)){
-        if(!p||typeof p!=='object')continue;
-        progression[id]={level:Number.isFinite(p.level)?Math.max(1,Math.min(100,Math.floor(p.level))):1,upgradeLevel:Number.isFinite(p.upgradeLevel)?Math.max(1,Math.min(economy.characterUpgrade.maxLevel,Math.floor(p.upgradeLevel))):1,awakening:Number.isFinite(p.awakening)?Math.max(0,Math.min(6,Math.floor(p.awakening))):0,shards:Number.isFinite(p.shards)?Math.max(0,Math.floor(p.shards)):0}
-      }
-      const expeditionSlots=Array.isArray(v.expeditionSlots)?v.expeditionSlots.slice(0,3).map(id=>collection[id]&&characters.some(c=>c.id===id)?id:''):[];
-      while(expeditionSlots.length<3)expeditionSlots.push('');
-      const savedBannerId=typeof v.bannerId==='string'?v.bannerId:typeof v.activeBanner==='string'?v.activeBanner:'';
-      const unlockedWeapons=Array.isArray(v.unlockedWeapons)?[...new Set(v.unlockedWeapons.filter(id=>weapons.some(weapon=>weapon.id===id)))]:[];
-      const weaponDuplicates={};
-      if(v.weaponDuplicates&&typeof v.weaponDuplicates==='object')for(const [id,count] of Object.entries(v.weaponDuplicates))if(weapons.some(weapon=>weapon.id===id)&&Number.isFinite(count)&&count>0)weaponDuplicates[id]=Math.min(99,Math.floor(count));
-      const weaponRefinements={};
-      if(v.weaponRefinements&&typeof v.weaponRefinements==='object')for(const [id,rank] of Object.entries(v.weaponRefinements))if(weapons.some(weapon=>weapon.id===id&&weapon.signature)&&Number.isFinite(rank))weaponRefinements[id]=Math.max(1,Math.min(5,Math.floor(rank)));
-      const equippedWeapons={};
-      if(v.equippedWeapons&&typeof v.equippedWeapons==='object')for(const [characterId,weaponId] of Object.entries(v.equippedWeapons))if(characters.some(character=>character.id===characterId)&&unlockedWeapons.includes(weaponId))equippedWeapons[characterId]=weaponId;
-      const worldBossId=worldBossCharacters.some(character=>character.id===v.worldBossId)?v.worldBossId:randomWorldBossId();
-      return {
-        gems:Number.isFinite(v.gems)?Math.max(0,v.gems):defaults.gems,
-        dust:Number.isFinite(v.dust)?Math.max(0,v.dust):defaults.dust,
-        pity:Number.isFinite(v.pity)?Math.max(0,Math.min(pityLimit,v.pity)):0,
-        errorPity:Number.isFinite(v.errorPity)?Math.max(0,Math.min(ERROR_PITY_LIMIT,v.errorPity)):0,
-        bannerId:['chrono','sovereign','serpent','chrono-eclipse','sovereigns-trial','serpent-wind'].includes(savedBannerId)?'celestial':banners.some(b=>b.id===savedBannerId)?savedBannerId:defaults.bannerId,
-        collection,progression,dailyClaimDate:typeof v.dailyClaimDate==='string'?v.dailyClaimDate:'',
-        farmGemClaimDate:typeof v.farmGemClaimDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.farmGemClaimDate)?v.farmGemClaimDate:'',
-        farmGemClaims:Number.isFinite(v.farmGemClaims)?Math.max(0,Math.min(economy.farm.dailyGemClaims,Math.floor(v.farmGemClaims))):0,
-        expeditionSlots,expeditionLastClaimAt:Number.isFinite(v.expeditionLastClaimAt)&&v.expeditionLastClaimAt>0?v.expeditionLastClaimAt:0,
-        stamina:Number.isFinite(v.stamina)?Math.max(0,Math.min(MAX_STAMINA,Math.floor(v.stamina))):MAX_STAMINA,
-        staminaUpdatedAt:Number.isFinite(v.staminaUpdatedAt)?v.staminaUpdatedAt:Date.now(),
-        staminaRefillDate:typeof v.staminaRefillDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.staminaRefillDate)?v.staminaRefillDate:'',
-        staminaRefillCount:Number.isFinite(v.staminaRefillCount)?Math.max(0,Math.min(99,Math.floor(v.staminaRefillCount))):0,
-        clearedRaidStages:Array.isArray(v.clearedRaidStages)?[...new Set(v.clearedRaidStages.filter(id=>riftStages.some(stage=>stage.id===id)))]:[],
-        raidLockUntil:Number.isFinite(v.raidLockUntil)?v.raidLockUntil:0,
-        raidBattleToken:typeof v.raidBattleToken==='string'?v.raidBattleToken:'',
-        playerId:typeof v.playerId==='string'&&/^PID-[0-9A-F]{4}$/.test(v.playerId)?v.playerId:`PID-${createPlayerId()}`,
-        unlockedWeapons,weaponDuplicates,weaponRefinements,equippedWeapons,worldBossId,
-        worldBossRefreshAt:Number.isFinite(v.worldBossRefreshAt)&&v.worldBossRefreshAt>0?v.worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS,
-        worldBossCooldownUntil:Number.isFinite(v.worldBossCooldownUntil)?v.worldBossCooldownUntil:0,
-        worldBossBattleUntil:Number.isFinite(v.worldBossBattleUntil)?v.worldBossBattleUntil:0,
-        worldBossBattleToken:typeof v.worldBossBattleToken==='string'?v.worldBossBattleToken:'',
-        creatorBadge:v.creatorBadge===true,
-        forceNextRarity:v.forceNextRarity==='SECRET'||v.forceNextRarity==='ERROR'?v.forceNextRarity:'',
-        pvpRating:Number.isFinite(v.pvpRating)?Math.max(0,Math.min(100000,Math.floor(v.pvpRating))):defaults.pvpRating,
-        pvpRewardDate:typeof v.pvpRewardDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.pvpRewardDate)?v.pvpRewardDate:'',
-        pvpRewardedWins:Number.isFinite(v.pvpRewardedWins)?Math.max(0,Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedWins))):0,
-        pvpRewardedMatches:Number.isFinite(v.pvpRewardedMatches)?Math.max(0,Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedMatches))):Math.max(Number.isFinite(v.pvpRewardedWins)?Math.min(economy.pvp.dailyRewardMatches,Math.floor(v.pvpRewardedWins)):0,Array.isArray(v.pvpRewardedMatchIds)?Math.min(economy.pvp.dailyRewardMatches,new Set(v.pvpRewardedMatchIds.filter(id=>typeof id==='string')).size):0),
-        pvpRewardedMatchIds:Array.isArray(v.pvpRewardedMatchIds)?[...new Set(v.pvpRewardedMatchIds.filter(id=>typeof id==='string'))].slice(-50):[],
-        rankRewardsClaimed:Array.isArray(v.rankRewardsClaimed)?[...new Set(v.rankRewardsClaimed.filter(id=>economy.rankRewards.some(reward=>reward.id===id)))]:[],
-        redeemedGiftcodes:Array.isArray(v.redeemedGiftcodes)?[...new Set(v.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()))]:[]
-      }
+      return normalizeSaveObject(v,!!cloudUser&&canManageCloudPlayers())
     }catch(error){console.warn('Could not parse saved game state:',error);integrityViolation=true;return freshState()}
   }
   function save(){try{const payload={...state,integrityVersion:SAVE_VERSION,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload));if(cloudUser&&!cloudSyncing)scheduleCloudSave(payload)}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
   function accountStatus(message,isError=false){const status=$('#account-status');status.textContent=message;status.classList.toggle('error',isError)}
   function cloudErrorMessage(error){return error&&typeof error.message==='string'?error.message.replace(/^Firebase:\s*/,'').slice(0,220):'Cloud service request failed.'}
-  function cloudProfileFields(payload,username,includeModeration=false){
+  function cloudProfileFields(payload,username,includeModeration=false,allowPrivileged=canManageCloudPlayers()){
+    const cleanSave=normalizeSaveObject(payload,allowPrivileged);
+    cleanSave.integrityVersion=SAVE_VERSION;
+    cleanSave.integrity=checksumFor(cleanSave);
+    const normalizedUsername=String(username||'player').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,24);
     const profile={
-      username,
-      gems:payload.gems,
-      dust:payload.dust,
-      pitySecret:payload.pity,
-      pityError:payload.errorPity,
-      inventory:payload.collection,
+      username:normalizedUsername.length>=3?normalizedUsername:'player',
+      gems:cleanSave.gems,
+      dust:cleanSave.dust,
+      pitySecret:cleanSave.pity,
+      pityError:cleanSave.errorPity,
+      inventory:cleanSave.collection,
       weapons:{
-        unlockedWeapons:payload.unlockedWeapons,
-        weaponDuplicates:payload.weaponDuplicates,
-        weaponRefinements:payload.weaponRefinements,
-        equippedWeapons:payload.equippedWeapons
+        unlockedWeapons:cleanSave.unlockedWeapons,
+        weaponDuplicates:cleanSave.weaponDuplicates,
+        weaponRefinements:cleanSave.weaponRefinements,
+        equippedWeapons:cleanSave.equippedWeapons
       },
-      pvpRating:payload.pvpRating,
-      usedCodes:payload.redeemedGiftcodes,
-      showcaseTeam:buildShowcaseTeam(payload),
-      savedState:payload,
-      saveIntegrity:payload.integrity,
+      pvpRating:cleanSave.pvpRating,
+      usedCodes:cleanSave.redeemedGiftcodes.slice(0,50),
+      pvpOpponentHistory:sanitizeOpponentHistory(cleanSave.pvpOpponentHistory),
+      lastPvpRoomCode:cleanSave.lastPvpRoomCode||'',
+      showcaseTeam:buildShowcaseTeam(cleanSave),
+      savedState:cleanSave,
+      saveIntegrity:cleanSave.integrity,
       updatedAt:cloudSdk.serverTimestamp()
     };
-    if(includeModeration){profile.isBanned=false;profile.banReason='';profile.pvpWins=cloudPvpWins;profile.pvpMatches=cloudPvpMatches;profile.pvpRecentMatchIds=[]}
+    if(includeModeration){
+      profile.isBanned=false;
+      profile.banReason='';
+      profile.pvpWins=0;
+      profile.pvpMatches=0;
+      profile.pvpRecentMatchIds=[];
+      profile.pvpOpponentHistory={};
+      profile.lastPvpRoomCode=''
+    }
     return profile
   }
   async function reserveCloudUsername(user,username){
@@ -226,10 +347,39 @@
     if(username)$('#account-modal').classList.add('hidden');
     else $('#account-modal').classList.remove('hidden')
   }
+  function isGoogleLinked(user){
+    return !!user&&Array.isArray(user.providerData)&&user.providerData.some(provider=>provider&&provider.providerId==='google.com')
+  }
+  function googleEmail(user){
+    if(!user)return '';
+    const entry=Array.isArray(user.providerData)?user.providerData.find(provider=>provider&&provider.providerId==='google.com'):null;
+    return entry&&entry.email?entry.email:isGoogleLinked(user)?(user.email||''):''
+  }
+  function renderAccountLinkUi(user=cloudUser){
+    const status=$('#account-link-status'),button=$('#account-link-google');
+    if(!status||!button)return;
+    if(!user){status.textContent='CHƯA ĐĂNG NHẬP';status.classList.remove('linked');button.classList.add('hidden');button.disabled=true;return}
+    if(isGoogleLinked(user)){
+      const mail=googleEmail(user);
+      status.textContent=`✓ ĐÃ LIÊN KẾT GMAIL${mail?`: ${mail}`:''}`;
+      status.classList.add('linked');
+      button.classList.add('hidden');
+      button.disabled=true
+    }else{
+      status.textContent='CHƯA LIÊN KẾT GMAIL (NÊN LIÊN KẾT ĐỂ BẢO VỆ TÀI KHOẢN)';
+      status.classList.remove('linked');
+      button.classList.remove('hidden');
+      button.disabled=accountGoogleBusy||!cloudSdk
+    }
+  }
   function resetAccountForm(){
     $('#account-username-input').classList.remove('hidden');$('#account-password').classList.remove('hidden');
     document.querySelectorAll('#account-form label[for="account-username-input"],#account-form label[for="account-password"]').forEach(label=>label.classList.remove('hidden'));
     $('#account-submit').classList.remove('hidden');$('#account-mode').classList.remove('hidden');
+    const divider=$('#account-oauth-divider'),googleBtn=$('#account-google'),googleHint=$('#account-google-hint');
+    if(divider)divider.classList.remove('hidden');
+    if(googleBtn)googleBtn.classList.remove('hidden');
+    if(googleHint)googleHint.classList.remove('hidden');
     $('#account-import-local').classList.add('hidden');$('#account-import-logout').classList.add('hidden');
     accountMode='login';$('#account-submit').textContent='LOG IN';$('#account-mode').textContent='CREATE ACCOUNT';
     $('#account-password').setAttribute('autocomplete','current-password')
@@ -246,13 +396,13 @@
   function isRecord(value){return !!value&&typeof value==='object'&&!Array.isArray(value)}
   function mergeCloudCounts(...sources){
     const merged={};
-    for(const source of sources)if(isRecord(source))for(const [id,count] of Object.entries(source))if(Number.isFinite(count)&&count>0)merged[id]=Math.max(merged[id]||0,Math.floor(count));
+    for(const source of sources)if(isRecord(source))for(const [id,count] of Object.entries(source))if(isSafeKey(id)&&Number.isFinite(count)&&count>0)merged[id]=Math.max(merged[id]||0,Math.floor(count));
     return merged
   }
   function recoverCloudSave(profile){
     const saved=isRecord(profile.savedState)?profile.savedState:{},cloudWeapons=isRecord(profile.weapons)?profile.weapons:{};
-    const gems=Number.isFinite(profile.gems)?Math.max(0,profile.gems):Number.isFinite(saved.gems)?Math.max(0,saved.gems):null;
-    const dust=Number.isFinite(profile.dust)?Math.max(0,profile.dust):Number.isFinite(saved.dust)?Math.max(0,saved.dust):null;
+    const gems=Number.isFinite(profile.gems)?Math.max(0,Math.min(MAX_RESOURCE_VALUE,Math.floor(profile.gems))):Number.isFinite(saved.gems)?Math.max(0,Math.min(MAX_RESOURCE_VALUE,Math.floor(saved.gems))):null;
+    const dust=Number.isFinite(profile.dust)?Math.max(0,Math.min(MAX_RESOURCE_VALUE,Math.floor(profile.dust))):Number.isFinite(saved.dust)?Math.max(0,Math.min(MAX_RESOURCE_VALUE,Math.floor(saved.dust))):null;
     if(gems===null||dust===null)return null;
     const savedCollection=isRecord(saved.collection)?saved.collection:{},cloudCollection=isRecord(profile.inventory)?profile.inventory:{};
     const collection={...mergeCloudCounts(savedCollection,cloudCollection)};
@@ -260,7 +410,7 @@
       ...(Array.isArray(saved.unlockedWeapons)?saved.unlockedWeapons:[]),
       ...(Array.isArray(cloudWeapons.unlockedWeapons)?cloudWeapons.unlockedWeapons:[])
     ].filter(id=>typeof id==='string'&&weapons.some(weapon=>weapon.id===id)))];
-    const recovered={
+    const recovered=normalizeSaveObject({
       ...freshState(),
       ...saved,
       gems,dust,
@@ -276,11 +426,13 @@
         ...(isRecord(cloudWeapons.equippedWeapons)?cloudWeapons.equippedWeapons:{})
       },
       pvpRating:Math.max(Number.isFinite(profile.pvpRating)?profile.pvpRating:0,Number.isFinite(saved.pvpRating)?saved.pvpRating:0),
+      pvpOpponentHistory:mergeOpponentHistory(profile.pvpOpponentHistory,saved.pvpOpponentHistory),
+      lastPvpRoomCode:typeof profile.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(profile.lastPvpRoomCode)?profile.lastPvpRoomCode:(typeof saved.lastPvpRoomCode==='string'?saved.lastPvpRoomCode:''),
       redeemedGiftcodes:[...new Set([
         ...(Array.isArray(saved.redeemedGiftcodes)?saved.redeemedGiftcodes:[]),
         ...(Array.isArray(profile.usedCodes)?profile.usedCodes:[])
       ].filter(code=>typeof code==='string').map(code=>code.toUpperCase()))]
-    };
+    },!!cloudUser&&canManageCloudPlayers());
     recovered.integrityVersion=SAVE_VERSION;recovered.integrity=checksumFor(recovered);
     return recovered
   }
@@ -321,6 +473,10 @@
     $('#account-username-input').classList.add('hidden');$('#account-password').classList.add('hidden');
     document.querySelectorAll('#account-form label[for="account-username-input"],#account-form label[for="account-password"]').forEach(label=>label.classList.add('hidden'));
     $('#account-submit').classList.add('hidden');$('#account-mode').classList.add('hidden');
+    const divider=$('#account-oauth-divider'),googleBtn=$('#account-google'),googleHint=$('#account-google-hint');
+    if(divider)divider.classList.add('hidden');
+    if(googleBtn)googleBtn.classList.add('hidden');
+    if(googleHint)googleHint.classList.add('hidden');
     $('#account-import-local').classList.remove('hidden');$('#account-import-local').disabled=false;
     $('#account-import-logout').classList.remove('hidden');
     accountStatus(`SIGNED IN AS ${username.toUpperCase()} · IMPORT YOUR VERIFIED LOCAL SAVE TO CONTINUE.`);
@@ -344,45 +500,92 @@
           if(previous.isBanned===true)return {banned:previous.banReason||'Account suspended.'};
           if(previous.savedState&&hasValidIntegrity(previous.savedState)){
             if(previous.savedState.integrity!==cloudLastSaveIntegrity){
-              return {restore:previous.savedState,status:'NEWER FIRESTORE SAVE RESTORED'}
+              return {restore:previous.savedState,status:'NEWER FIRESTORE SAVE RESTORED',profile:previous}
             }
           }else if(previous.savedState||cloudProfileHasProgress(previous)){
             const recovered=recoverCloudSave(previous);
             if(!recovered)throw new Error('Existing Firestore save cannot be recovered; refusing to overwrite it.');
-            if(recovered.integrity!==cloudLastSaveIntegrity)return {restore:recovered,status:'EXISTING FIRESTORE DATA RECOVERED · DEFAULT OVERWRITE BLOCKED'}
+            if(recovered.integrity!==cloudLastSaveIntegrity)return {restore:recovered,status:'EXISTING FIRESTORE DATA RECOVERED · DEFAULT OVERWRITE BLOCKED',profile:previous}
           }
           if(isInitialSave(payload)&&cloudProfileHasProgress(previous)){
             const authoritative=previous.savedState&&hasValidIntegrity(previous.savedState)?previous.savedState:recoverCloudSave(previous);
             if(!authoritative)throw new Error('Existing Firestore data cannot be recovered; refusing to overwrite it.');
-            if(!isInitialSave(authoritative))return {restore:authoritative,status:'EXISTING FIRESTORE SAVE RESTORED · DEFAULT OVERWRITE BLOCKED'}
+            if(!isInitialSave(authoritative))return {restore:authoritative,status:'EXISTING FIRESTORE SAVE RESTORED · DEFAULT OVERWRITE BLOCKED',profile:previous}
           }
-          const fields=cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase());
-          fields.pvpWins=Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
-          fields.pvpMatches=Number.isSafeInteger(previous.pvpMatches)?Math.max(fields.pvpWins,previous.pvpMatches):fields.pvpWins;
-          fields.pvpRecentMatchIds=Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
-          transaction.update(reference,fields)
-        }else transaction.set(reference,cloudProfileFields(payload,cloudUsername.toLowerCase(),true));
-        return {saved:true}
+          const prevRating=Number.isSafeInteger(previous.pvpRating)?Math.max(0,Math.min(100000,previous.pvpRating)):defaults.pvpRating;
+          const prevWins=Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
+          const prevMatches=Number.isSafeInteger(previous.pvpMatches)?Math.max(prevWins,previous.pvpMatches):prevWins;
+          const prevRecent=Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+          const prevHistory=mergeOpponentHistory(previous.pvpOpponentHistory,payload.pvpOpponentHistory);
+          const prevRoomCode=typeof previous.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(previous.lastPvpRoomCode)?previous.lastPvpRoomCode:'';
+          const prevSaved=isRecord(previous.savedState)?previous.savedState:{};
+          const mergedPayload={
+            ...payload,
+            pvpRating:prevRating,
+            pvpOpponentHistory:prevHistory,
+            lastPvpRoomCode:prevRoomCode,
+            redeemedGiftcodes:[...new Set([...(Array.isArray(previous.usedCodes)?previous.usedCodes:[]),...(Array.isArray(prevSaved.redeemedGiftcodes)?prevSaved.redeemedGiftcodes:[]),...(Array.isArray(payload.redeemedGiftcodes)?payload.redeemedGiftcodes:[])].filter(c=>typeof c==='string').map(c=>c.toUpperCase()))].slice(0,50),
+            rankRewardsClaimed:[...new Set([...(Array.isArray(prevSaved.rankRewardsClaimed)?prevSaved.rankRewardsClaimed:[]),...(Array.isArray(payload.rankRewardsClaimed)?payload.rankRewardsClaimed:[])].filter(id=>economy.rankRewards.some(r=>r.id===id)))],
+            clearedRaidStages:[...new Set([...(Array.isArray(prevSaved.clearedRaidStages)?prevSaved.clearedRaidStages:[]),...(Array.isArray(payload.clearedRaidStages)?payload.clearedRaidStages:[])].filter(id=>riftStages.some(s=>s.id===id)))]
+          };
+          const fields=cloudProfileFields(mergedPayload,previous.username||cloudUsername.toLowerCase(),false,canManageCloudPlayers());
+          fields.pvpWins=prevWins;
+          fields.pvpMatches=prevMatches;
+          fields.pvpRecentMatchIds=prevRecent;
+          fields.pvpOpponentHistory=prevHistory;
+          fields.lastPvpRoomCode=prevRoomCode;
+          transaction.update(reference,fields);
+          return {saved:true,committedSave:fields.savedState,wins:prevWins,matches:prevMatches,lastRoomCode:prevRoomCode,history:prevHistory}
+        }else{
+          const isAdm=canManageCloudPlayers();
+          const createPayload={
+            ...payload,
+            gems:isAdm?payload.gems:Math.min(500000,Math.max(0,Math.floor(payload.gems))),
+            dust:isAdm?payload.dust:Math.min(500000,Math.max(0,Math.floor(payload.dust))),
+            pvpRating:isAdm?payload.pvpRating:Math.min(1000,Math.max(0,Math.floor(payload.pvpRating))),
+            pvpOpponentHistory:{},
+            lastPvpRoomCode:'',
+            creatorBadge:isAdm&&payload.creatorBadge===true,
+            forceNextRarity:isAdm?payload.forceNextRarity:''
+          };
+          const fields=cloudProfileFields(createPayload,cloudUsername.toLowerCase(),true,isAdm);
+          transaction.set(reference,fields);
+          return {saved:true,committedSave:fields.savedState,wins:0,matches:0,lastRoomCode:'',history:{}}
+        }
       });
       if(outcome.banned){setAccountSuspended(outcome.banned);throw new Error(outcome.banned)}
       if(outcome.restore){
+        if(outcome.profile){
+          cloudPvpWins=Number.isSafeInteger(outcome.profile.pvpWins)?Math.max(0,outcome.profile.pvpWins):cloudPvpWins;
+          cloudPvpMatches=Number.isSafeInteger(outcome.profile.pvpMatches)?Math.max(cloudPvpWins,outcome.profile.pvpMatches):cloudPvpMatches;
+          cloudLastPvpRoomCode=typeof outcome.profile.lastPvpRoomCode==='string'?outcome.profile.lastPvpRoomCode:'';
+          cloudOpponentHistory=sanitizeOpponentHistory(outcome.profile.pvpOpponentHistory)
+        }
         applyCloudSave(outcome.restore,uid);accountStatus(outcome.status);
         return
       }
-      cloudLastSaveIntegrity=payload.integrity;
-      try{localStorage.setItem(CLOUD_OWNER_KEY,uid)}catch(error){console.warn('Could not record cloud profile owner:',error)}
+      cloudPvpWins=outcome.wins;cloudPvpMatches=outcome.matches;
+      cloudLastPvpRoomCode=outcome.lastRoomCode;cloudOpponentHistory=outcome.history;
+      if(outcome.committedSave&&outcome.committedSave.integrity!==payload.integrity){
+        applyCloudSave(outcome.committedSave,uid)
+      }else{
+        cloudLastSaveIntegrity=outcome.committedSave?outcome.committedSave.integrity:payload.integrity;
+        try{localStorage.setItem(CLOUD_OWNER_KEY,uid)}catch(error){console.warn('Could not record cloud profile owner:',error)}
+      }
       accountStatus('CLOUD SAVE SYNCED');
     }catch(error){
       throw error
     }finally{
       cloudSyncing=false;
-      if(cloudUser&&cloudUser.uid===uid&&!accountSuspended&&cloudPayload().integrity!==payload.integrity)scheduleCloudSave()
+      if(cloudUser&&cloudUser.uid===uid&&!accountSuspended&&cloudPayload().integrity!==cloudLastSaveIntegrity)scheduleCloudSave()
     }
     if(outcome.saved&&cloudUser&&!accountSuspended)syncPvpLeaderboard().catch(error=>{console.error('Could not refresh the public showcase team:',error)})
   }
   function applyCloudSave(payload,uid){
     if(!hasValidIntegrity(payload))throw new Error('Cloud save integrity verification failed.');
-    localStorage.setItem(SAVE_KEY,JSON.stringify(payload));localStorage.setItem(CLOUD_OWNER_KEY,uid);
+    const normalized=normalizeSaveObject(payload,!!cloudUser&&canManageCloudPlayers());
+    const stored={...normalized,integrityVersion:SAVE_VERSION,integrity:checksumFor(normalized)};
+    localStorage.setItem(SAVE_KEY,JSON.stringify(stored));localStorage.setItem(CLOUD_OWNER_KEY,uid);
     state=loadState();integrityViolation=false;$('#integrity-warning').classList.add('hidden');renderAll();cloudLastSaveIntegrity=payload.integrity
   }
   async function cloudImportLocalSave(){
@@ -392,11 +595,53 @@
     if(!hasValidIntegrity(localPayload)){accountStatus('LOCAL SAVE FAILED INTEGRITY CHECK. IT WAS NOT UPLOADED.',true);return}
     $('#account-import-local').disabled=true;accountStatus('IMPORTING VERIFIED LOCAL SAVE…');
     try{
-      state=loadState();cloudHydratedUid=cloudUser.uid;await cloudSaveNow(cloudPayload());localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);
-      resetAccountForm();setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');renderAll();
+      const isAdm=canManageCloudPlayers();
+      const sanitized=normalizeSaveObject(localPayload,isAdm);
+      if(!isAdm){
+        sanitized.pvpRating=Math.min(1000,sanitized.pvpRating);
+        sanitized.gems=Math.min(500000,sanitized.gems);
+        sanitized.dust=Math.min(500000,sanitized.dust);
+        sanitized.pvpOpponentHistory={};
+        sanitized.lastPvpRoomCode=''
+      }
+      state=sanitized;cloudHydratedUid=cloudUser.uid;
+      await cloudSaveNow(cloudPayload());
+      localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid);
+      resetAccountForm();setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');renderAccountLinkUi(cloudUser);renderAll();
       await cloudConnectUser(cloudUser)
     }
     catch(error){$('#account-import-local').disabled=false;accountStatus(`IMPORT FAILED · ${cloudErrorMessage(error)}`,true);console.error('Local save migration failed:',error)}
+  }
+  function googleFriendlyError(error){
+    const code=error&&typeof error.code==='string'?error.code:'';
+    if(code==='auth/popup-closed-by-user')return 'Bạn đã đóng cửa sổ đăng nhập Google.';
+    if(code==='auth/cancelled-popup-request')return 'Yêu cầu đăng nhập Google đã bị hủy.';
+    if(code==='auth/popup-blocked')return 'Trình duyệt đã chặn popup Google. Hãy cho phép popup cho trang web này.';
+    if(code==='auth/credential-already-in-use')return 'Gmail này đã được liên kết với một tài khoản khác. Hãy chọn Gmail khác hoặc đăng nhập bằng Gmail đó.';
+    if(code==='auth/provider-already-linked')return 'Tài khoản này đã được liên kết với Google trước đó.';
+    if(code==='auth/account-exists-with-different-credential')return 'Email này đã tồn tại với phương thức đăng nhập khác. Hãy đăng nhập tài khoản cũ rồi vào Menu → Liên kết Google.';
+    if(code==='auth/operation-not-allowed')return 'Google Sign-In chưa được bật trong Firebase Authentication Console.';
+    if(code==='auth/unauthorized-domain')return 'Tên miền hiện tại chưa được cấp phép (Authorized Domains) trong Firebase Console.';
+    if(code==='auth/requires-recent-login')return 'Vui lòng đăng xuất và đăng nhập lại trước khi liên kết Google.';
+    if(code==='auth/network-request-failed')return 'Lỗi mạng khi kết nối Google. Vui lòng thử lại.';
+    return cloudErrorMessage(error)
+  }
+  async function ensureGoogleUsername(user){
+    const rawBase=((user.email||'').split('@')[0]||user.displayName||'player').toLowerCase().replace(/[^a-z0-9]/g,'');
+    let base=rawBase.slice(0,18);
+    if(base.length<3)base=`${base}astra`.slice(0,8);
+    const alphabet='abcdefghijklmnopqrstuvwxyz0123456789';
+    for(let attempt=0;attempt<6;attempt++){
+      let candidate=base;
+      if(attempt>0){
+        let suffix='';
+        for(let i=0;i<4;i++)suffix+=alphabet[Math.floor(Math.random()*alphabet.length)];
+        candidate=`${base.slice(0,20)}${suffix}`
+      }
+      try{await reserveCloudUsername(user,candidate);return candidate}
+      catch(error){if(!/already reserved/i.test(String(error&&error.message||'')))throw error}
+    }
+    throw new Error('Không thể tạo tên hiển thị duy nhất cho tài khoản Google. Vui lòng thử lại.')
   }
   async function cloudConnectUser(user){
     if(!user||!cloudSdk||cloudConnectingUid===user.uid)return;
@@ -405,44 +650,58 @@
       const token=await cloudSdk.getIdTokenResult(user,true);
       cloudAdminClaim=token.claims.admin===true;
       const email=(user.email||'').toLowerCase();
-      cloudUsername=email.endsWith('@astra.game')?email.slice(0,-'@astra.game'.length):user.displayName||'PLAYER';
+      cloudUsername=email.endsWith('@astra.game')?email.slice(0,-'@astra.game'.length):'';
       cloudUser=user;cloudHydratedUid='';
       if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}
       const reference=cloudSdk.doc(cloudSdk.db,'users',user.uid),snapshot=await cloudSdk.getDoc(reference),ownerUid=localStorage.getItem(CLOUD_OWNER_KEY);
       if(snapshot.exists()){
         const profile=snapshot.data();
+        if(typeof profile.username==='string'&&/^[a-z0-9]{3,24}$/.test(profile.username))cloudUsername=profile.username;
+        else if(!cloudUsername)cloudUsername=await ensureGoogleUsername(user);
         cloudPvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
         cloudPvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(cloudPvpWins,profile.pvpMatches):cloudPvpWins;
-        if(profile.isBanned===true){setAccountUi(cloudUsername.toUpperCase());setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
+        cloudLastPvpRoomCode=typeof profile.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(profile.lastPvpRoomCode)?profile.lastPvpRoomCode:'';
+        cloudOpponentHistory=sanitizeOpponentHistory(profile.pvpOpponentHistory);
+        if(profile.isBanned===true){setAccountUi(cloudUsername.toUpperCase());renderAccountLinkUi(user);setAccountSuspended(profile.banReason||'Account suspended by an administrator.');return}
         let authoritative=null;
         if(profile.savedState&&hasValidIntegrity(profile.savedState))authoritative=profile.savedState;
         else authoritative=recoverCloudSave(profile);
         if(authoritative){
-          applyCloudSave(authoritative,user.uid);cloudHydratedUid=user.uid;
-          if(!profile.savedState||profile.savedState.integrityVersion!==SAVE_VERSION||profile.savedState.integrity!==authoritative.integrity)await cloudSaveNow(cloudPayload())
+          applyCloudSave(authoritative,user.uid);
+          if(Object.keys(cloudOpponentHistory).length){state.pvpOpponentHistory=mergeOpponentHistory(state.pvpOpponentHistory,cloudOpponentHistory)}
+          if(cloudLastPvpRoomCode&&!state.lastPvpRoomCode)state.lastPvpRoomCode=cloudLastPvpRoomCode;
+          cloudHydratedUid=user.uid;
+          const canonicalHash=checksumFor(normalizeSaveObject(authoritative,canManageCloudPlayers()));
+          const needsMigration=!profile.savedState||profile.savedState.integrityVersion!==SAVE_VERSION||profile.savedState.integrity!==authoritative.integrity||authoritative.integrity!==canonicalHash||(!canManageCloudPlayers()&&(profile.savedState.creatorBadge===true||!!profile.savedState.forceNextRarity));
+          if(needsMigration)await cloudSaveNow(cloudPayload())
         }else if(cloudProfileHasProgress(profile)){
           throw new Error('Existing Firestore data is incomplete and cannot be safely recovered. No default save was written.')
         }else if(localSaveCanMigrate(user.uid)){
-          showLocalMigrationPrompt(cloudUsername);return
+          showLocalMigrationPrompt(cloudUsername);renderAccountLinkUi(user);return
         }else{
           if(ownerUid&&ownerUid!==user.uid)state=freshState();
           cloudHydratedUid=user.uid;
           await cloudSaveNow(cloudPayload())
         }
       }else{
-        cloudPvpWins=0;cloudPvpMatches=0;
-        if(localSaveCanMigrate(user.uid)){showLocalMigrationPrompt(cloudUsername);return}
+        cloudPvpWins=0;cloudPvpMatches=0;cloudLastPvpRoomCode='';cloudOpponentHistory={};
+        if(!cloudUsername||!/^[a-z0-9]{3,24}$/.test(cloudUsername))cloudUsername=await ensureGoogleUsername(user);
+        if(localSaveCanMigrate(user.uid)){showLocalMigrationPrompt(cloudUsername);renderAccountLinkUi(user);return}
         if(ownerUid&&ownerUid!==user.uid)state=freshState();
         cloudHydratedUid=user.uid;
         await cloudSaveNow(cloudPayload())
       }
-      setAccountUi(cloudUsername.toUpperCase());setAccountSuspended('');
+      setAccountUi(cloudUsername.toUpperCase());renderAccountLinkUi(user);setAccountSuspended('');
       cloudSnapshotUnsubscribe=cloudSdk.onSnapshot(reference,change=>{
         if(!change.exists())return;
         const data=change.data();
         if(data.isBanned===true){setAccountSuspended(data.banReason||'Account suspended by an administrator.');return}
         if(accountSuspended)setAccountSuspended('');
         if(cloudHydratedUid!==user.uid||cloudSyncing)return;
+        cloudPvpWins=Number.isSafeInteger(data.pvpWins)?Math.max(0,data.pvpWins):cloudPvpWins;
+        cloudPvpMatches=Number.isSafeInteger(data.pvpMatches)?Math.max(cloudPvpWins,data.pvpMatches):cloudPvpMatches;
+        if(typeof data.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(data.lastPvpRoomCode))cloudLastPvpRoomCode=data.lastPvpRoomCode;
+        if(isRecord(data.pvpOpponentHistory))cloudOpponentHistory=sanitizeOpponentHistory(data.pvpOpponentHistory);
         const saved=data.savedState;
         if(saved&&hasValidIntegrity(saved)&&saved.integrity!==cloudLastSaveIntegrity){
           window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid);
@@ -460,34 +719,105 @@
   }
   async function accountSubmit(event){
     event.preventDefault();
+    const now=Date.now();
+    if(now-lastAuthAttemptAt<AUTH_SUBMIT_COOLDOWN_MS){
+      accountStatus(`VUI LÒNG CHỜ ${Math.ceil((AUTH_SUBMIT_COOLDOWN_MS-(now-lastAuthAttemptAt))/1000)} GIÂY TRƯỚC KHI THỬ LẠI.`,true);
+      return
+    }
     const username=$('#account-username-input').value.trim(),password=$('#account-password').value;
     if(!/^[A-Za-z0-9]{3,24}$/.test(username)){accountStatus('USERNAME MUST BE 3–24 LETTERS OR NUMBERS.',true);return}
     if(password.length<6){accountStatus('PASSWORD MUST BE AT LEAST 6 CHARACTERS.',true);return}
-    if(!cloudSdk){accountStatus(`FIREBASE UNAVAILABLE · ${cloudErrorMessage(window.ASTRA_FIREBASE_ERROR)}`,true);return}
-    const email=`${username.toLowerCase()}@astra.game`,submit=$('#account-submit');submit.disabled=true;$('#account-mode').disabled=true;accountStatus(accountMode==='register'?'CREATING SECURE ACCOUNT…':'SIGNING IN…');cloudAuthBusy=true;
+    if(!cloudSdk){accountStatus(`FIREBASE UNAVAILABLE · ${cloudErrorMessage(cloudFirebaseError)}`,true);return}
+    if(accountMode==='register'){
+      const limitCheck=checkDeviceRegistrationLimit(now);
+      if(!limitCheck.allowed){
+        const wait=formatRemainingMs(limitCheck.waitMs);
+        const msg=limitCheck.reason==='daily'
+          ?`CHẶN SPAM CLONE: Trình duyệt này đã tạo tối đa ${DEVICE_REG_MAX_24H} tài khoản trong 24 giờ. Thử lại sau ${wait} hoặc dùng Google (Gmail).`
+          :limitCheck.reason==='tampered'
+          ?`PHÁT HIỆN CAN THIỆP DẤU VẾT THIẾT BỊ: Vui lòng chờ ${wait} trước khi đăng ký mới hoặc dùng Google (Gmail).`
+          :`Vui lòng chờ ${wait} trước khi tạo thêm tài khoản mới trên trình duyệt này (hoặc dùng Google/Gmail).`;
+        accountStatus(msg,true);
+        return
+      }
+    }
+    lastAuthAttemptAt=now;
+    const email=`${username.toLowerCase()}@astra.game`,submit=$('#account-submit'),googleBtn=$('#account-google');
+    submit.disabled=true;$('#account-mode').disabled=true;if(googleBtn)googleBtn.disabled=true;
+    accountStatus(accountMode==='register'?'CREATING SECURE ACCOUNT…':'SIGNING IN…');cloudAuthBusy=true;
     try{
       let credential;
       if(accountMode==='register'){
         credential=await cloudSdk.createUserWithEmailAndPassword(cloudSdk.auth,email,password);
         try{await reserveCloudUsername(credential.user,username)}
-        catch(error){await cloudSdk.deleteUser(credential.user);throw error}
+        catch(error){await cloudSdk.deleteUser(credential.user).catch(()=>{});throw error}
+        recordDeviceRegistration()
       }else credential=await cloudSdk.signInWithEmailAndPassword(cloudSdk.auth,email,password);
       $('#account-password').value='';cloudAuthBusy=false;authInitialized=true;lastAuthUid=credential.user.uid;await cloudConnectUser(credential.user)
     }catch(error){
       cloudAuthBusy=false;$('#account-password').value='';accountStatus(`AUTHENTICATION FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase account authentication failed:',error)
-    }finally{submit.disabled=false;$('#account-mode').disabled=false}
+    }finally{submit.disabled=false;$('#account-mode').disabled=false;if(googleBtn)googleBtn.disabled=false}
   }
-  function initializeFirebaseAccount(){
-    cloudSdk=window.ASTRA_FIREBASE_SDK||null;
-    if(!cloudSdk){accountStatus(`FIREBASE INITIALIZATION FAILED · ${cloudErrorMessage(window.ASTRA_FIREBASE_ERROR)}`,true);return}
-    $('#account-submit').disabled=false;$('#account-mode').disabled=false;accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.');
+  async function accountGoogleSignIn(){
+    if(!cloudSdk||!cloudSdk.GoogleAuthProvider||!cloudSdk.signInWithPopup){accountStatus('GOOGLE SIGN-IN KHÔNG KHẢ DỤNG. KIỂM TRA CẤU HÌNH FIREBASE.',true);return}
+    if(accountGoogleBusy||cloudAuthBusy)return;
+    accountGoogleBusy=true;cloudAuthBusy=true;
+    const submit=$('#account-submit'),modeBtn=$('#account-mode'),googleBtn=$('#account-google');
+    submit.disabled=true;modeBtn.disabled=true;if(googleBtn)googleBtn.disabled=true;
+    accountStatus('ĐANG MỞ ĐĂNG NHẬP GOOGLE (GMAIL)…');
+    try{
+      const provider=new cloudSdk.GoogleAuthProvider();
+      provider.setCustomParameters({prompt:'select_account'});
+      const credential=await cloudSdk.signInWithPopup(cloudSdk.auth,provider);
+      $('#account-password').value='';
+      cloudAuthBusy=false;authInitialized=true;lastAuthUid=credential.user.uid;
+      await cloudConnectUser(credential.user)
+    }catch(error){
+      cloudAuthBusy=false;
+      accountStatus(`GOOGLE LOGIN FAILED · ${googleFriendlyError(error)}`,true);
+      console.error('Google Sign-In failed:',error)
+    }finally{
+      accountGoogleBusy=false;
+      submit.disabled=false;modeBtn.disabled=false;if(googleBtn)googleBtn.disabled=false;
+      renderAccountLinkUi(cloudUser)
+    }
+  }
+  async function accountLinkGoogle(){
+    if(!cloudSdk||!cloudUser||!cloudSdk.GoogleAuthProvider||!cloudSdk.linkWithPopup){showToast('Google linking is unavailable right now.');return}
+    if(isGoogleLinked(cloudUser)){showToast('Tài khoản này đã được liên kết với Google rồi.');renderAccountLinkUi(cloudUser);return}
+    if(accountGoogleBusy)return;
+    accountGoogleBusy=true;renderAccountLinkUi(cloudUser);
+    try{
+      const provider=new cloudSdk.GoogleAuthProvider();
+      provider.setCustomParameters({prompt:'select_account'});
+      const result=await cloudSdk.linkWithPopup(cloudUser,provider);
+      await cloudSdk.getIdTokenResult(result.user,true);
+      cloudUser=result.user;
+      showToast('Đã liên kết thành công với Google (Gmail)! Save v9 của bạn được giữ nguyên.')
+    }catch(error){
+      showToast(googleFriendlyError(error));
+      console.error('Google account linking failed:',error)
+    }finally{
+      accountGoogleBusy=false;renderAccountLinkUi(cloudUser)
+    }
+  }
+  function initializeFirebaseAccount(event){
+    if(cloudSdk)return;
+    const detail=event&&isRecord(event.detail)?event.detail:{};
+    cloudSdk=detail.sdk||null;
+    cloudFirebaseError=detail.error||null;
+    if(!cloudSdk){accountStatus(`FIREBASE INITIALIZATION FAILED · ${cloudErrorMessage(cloudFirebaseError)}`,true);return}
+    $('#account-submit').disabled=false;$('#account-mode').disabled=false;
+    const googleBtn=$('#account-google');if(googleBtn)googleBtn.disabled=false;
+    accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.');
+    renderAccountLinkUi(cloudUser);
     cloudSdk.onAuthStateChanged(cloudSdk.auth,user=>{
       if(cloudAuthBusy)return;
       const nextUid=user?user.uid:null;
       if(authInitialized&&nextUid===lastAuthUid)return;
       authInitialized=true;lastAuthUid=nextUid;
       if(user)cloudConnectUser(user).catch(error=>{accountStatus(`CLOUD LOGIN FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud account initialization failed:',error)});
-      else{cloudUser=null;cloudHydratedUid='';cloudLastSaveIntegrity='';cloudUsername='';cloudAdminClaim=false;cloudPvpWins=0;cloudPvpMatches=0;if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
+      else{cloudUser=null;cloudHydratedUid='';cloudLastSaveIntegrity='';cloudUsername='';cloudAdminClaim=false;cloudPvpWins=0;cloudPvpMatches=0;cloudLastPvpRoomCode='';cloudOpponentHistory={};if(cloudSnapshotUnsubscribe){cloudSnapshotUnsubscribe();cloudSnapshotUnsubscribe=null}setAccountUi('');renderAccountLinkUi(null);setAccountSuspended('');resetAccountForm();accountStatus('SIGN IN OR CREATE YOUR ASTRA ACCOUNT.')}
     },error=>{accountStatus(`AUTH STATE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Firebase auth listener failed:',error)})
   }
   async function accountLogout(){
@@ -496,7 +826,8 @@
     try{
       if(cloudSavePending)await cloudSaveNow();
       await cloudSdk.signOut(cloudSdk.auth)
-    }catch(error){accountStatus(`LOGOUT SAVE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Could not finish cloud logout:',error);button.disabled=false}
+    }catch(error){accountStatus(`LOGOUT SAVE FAILED · ${cloudErrorMessage(error)}`,true);console.error('Could not finish cloud logout:',error)}
+    finally{button.disabled=false}
   }
   function saveToBase64(payload){
     const bytes=new TextEncoder().encode(JSON.stringify(payload));let binary='';
@@ -524,8 +855,24 @@
     try{
       const raw=decodeSaveTransfer($('#save-import-code').value),payload=JSON.parse(raw);
       if(!hasValidIntegrity(payload))throw new Error('Integrity check failed. The save is invalid or has been modified.');
-      localStorage.setItem(SAVE_KEY,raw);
-      state=loadState();save();if(cloudUser){await cloudSaveNow();localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)}
+      const isAdm=!!cloudUser&&canManageCloudPlayers();
+      const sanitized=normalizeSaveObject(payload,isAdm);
+      if(cloudUser){
+        if(!isAdm&&(sanitized.gems>state.gems+12000||sanitized.dust>state.dust+50000)){
+          throw new Error('Không thể nhập file save có chênh lệch Gems/Dust quá lớn vào tài khoản Cloud đang hoạt động.')
+        }
+        sanitized.pvpRating=state.pvpRating;
+        sanitized.pvpRewardDate=state.pvpRewardDate;
+        sanitized.pvpRewardedWins=state.pvpRewardedWins;
+        sanitized.pvpRewardedMatches=state.pvpRewardedMatches;
+        sanitized.pvpRewardedMatchIds=[...state.pvpRewardedMatchIds];
+        sanitized.pvpOpponentHistory=mergeOpponentHistory(state.pvpOpponentHistory,cloudOpponentHistory);
+        sanitized.lastPvpRoomCode=cloudLastPvpRoomCode||state.lastPvpRoomCode;
+        sanitized.rankRewardsClaimed=[...new Set([...state.rankRewardsClaimed,...sanitized.rankRewardsClaimed])];
+        sanitized.clearedRaidStages=[...new Set([...state.clearedRaidStages,...sanitized.clearedRaidStages])];
+        sanitized.redeemedGiftcodes=[...new Set([...state.redeemedGiftcodes,...sanitized.redeemedGiftcodes])].slice(0,50)
+      }
+      state=sanitized;save();if(cloudUser){await cloudSaveNow();localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)}
       status.textContent='Save verified and imported. The game has been updated.';
       renderAll();$('#transfer-modal').classList.add('hidden')
     }catch(error){
@@ -574,13 +921,21 @@
       if(!base)throw new Error('Existing Cloud save cannot be safely recovered.');
       if((Array.isArray(base.redeemedGiftcodes)&&base.redeemedGiftcodes.includes('SHAULAFULL'))
         ||(Array.isArray(profile.usedCodes)&&profile.usedCodes.includes('SHAULAFULL')))return {already:true,payload:base};
-      const payload=grantShaulaFull(base),fields=cloudProfileFields(payload,profile.username||cloudUsername.toLowerCase());
+      const payload=grantShaulaFull(base),fields=cloudProfileFields(payload,profile.username||cloudUsername.toLowerCase(),false,canManageCloudPlayers());
+      fields.pvpRating=Number.isSafeInteger(profile.pvpRating)?Math.max(0,Math.min(100000,profile.pvpRating)):defaults.pvpRating;
       fields.pvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
       fields.pvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(fields.pvpWins,profile.pvpMatches):fields.pvpWins;
       fields.pvpRecentMatchIds=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
-      fields.isBanned=profile.isBanned===true;fields.banReason=typeof profile.banReason==='string'?profile.banReason:'';
+      fields.pvpOpponentHistory=sanitizeOpponentHistory(profile.pvpOpponentHistory);
+      fields.lastPvpRoomCode=typeof profile.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(profile.lastPvpRoomCode)?profile.lastPvpRoomCode:'';
+      fields.savedState.pvpRating=fields.pvpRating;
+      fields.savedState.pvpOpponentHistory=fields.pvpOpponentHistory;
+      fields.savedState.lastPvpRoomCode=fields.lastPvpRoomCode;
+      fields.savedState.integrityVersion=SAVE_VERSION;
+      fields.savedState.integrity=checksumFor(fields.savedState);
+      fields.saveIntegrity=fields.savedState.integrity;
       transaction.update(reference,fields);
-      return {already:false,payload}
+      return {already:false,payload:fields.savedState}
     })
   }
   async function redeemGiftcode(){
@@ -609,11 +964,11 @@
       }
       return
     }
-    state.redeemedGiftcodes.push(code);state.gems+=3000;state.dust+=1000;save();renderResources();
+    state.redeemedGiftcodes.push(code);state.gems=Math.min(MAX_RESOURCE_VALUE,state.gems+3000);state.dust=Math.min(MAX_RESOURCE_VALUE,state.dust+1000);save();renderResources();
     status.textContent='GITHUB redeemed: +3,000 Gems and +1,000 Starlight Dust.';
     showToast('Migration reward claimed: +3,000 Gems and +1,000 Starlight Dust.')
   }
-  function syncStateFromStorage(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const latest=loadState();state=latest;if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}return true}catch(error){console.warn('Could not synchronize saved game state:',error);return false}}
+  function syncStateFromStorage(){try{const raw=localStorage.getItem(SAVE_KEY);if(!raw)return false;const latest=loadState();if(integrityViolation&&cloudUser){integrityViolation=false;showIntegrityWarning();return false}state=latest;if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}return true}catch(error){console.warn('Could not synchronize saved game state:',error);return false}}
   function showIntegrityWarning(){$('#integrity-warning').textContent='SYSTEM INTEGRITY VIOLATION: TAMPERED SAVE RESET';$('#integrity-warning').classList.remove('hidden')}
   function renderResources(){gemCount.textContent=state.gems.toLocaleString();dustCount.textContent=state.dust.toLocaleString();pityCount.textContent=`${state.pity}/${pityLimit}`;$('#error-pity-count').textContent=`${state.errorPity}/${ERROR_PITY_LIMIT}`;$('#secret-pity-fill').style.transform=`scaleX(${Math.min(1,state.pity/pityLimit)})`;$('#error-pity-fill').style.transform=`scaleX(${Math.min(1,state.errorPity/ERROR_PITY_LIMIT)})`;ownedCount.textContent=String(Object.values(state.collection).reduce((a,b)=>a+b,0)).padStart(2,'0');renderDailyClaim();renderFarmGemCap();if(!$('#rift-modal').classList.contains('hidden')){renderExpeditionSlots();renderRaidSquad();renderWorldBoss()}if(inspectingId)renderInspector()}
   function renderAll(){
@@ -699,7 +1054,7 @@
   function pickSecret(){return pick(byRarity.SECRET)}
   function pickError(){return pick(byRarity.ERROR)}
   function pick(list){return list[Math.floor(Math.random()*list.length)]}
-  function applyPull(n){const result=[],forcedRarity=state.forceNextRarity;state.forceNextRarity='';for(let i=0;i<n;i++){const banner=currentBanner(),c=forcedRarity&&i===0?forcedRarity==='ERROR'?pickError():pickSecret():chooseOne(n===10&&i===9),owned=state.collection[c.id]||0,progress=ensureProgression(c.id);result.push(c);state.collection[c.id]=owned+1;state.dust+=dustRewards[c.rarity];if(owned>0)progress.shards+=duplicateShards;state.pity=c.rarity==='SECRET'?0:state.pity+1;if(banner.rarity==='ERROR')state.errorPity=c.rarity==='ERROR'?0:state.errorPity+1}return result}
+  function applyPull(n){const result=[],forcedRarity=canManageCloudPlayers()?state.forceNextRarity:'';state.forceNextRarity='';for(let i=0;i<n;i++){const banner=currentBanner(),c=forcedRarity&&i===0?forcedRarity==='ERROR'?pickError():pickSecret():chooseOne(n===10&&i===9),owned=state.collection[c.id]||0,progress=ensureProgression(c.id);result.push(c);state.collection[c.id]=owned+1;state.dust=Math.min(MAX_RESOURCE_VALUE,state.dust+dustRewards[c.rarity]);if(owned>0)progress.shards=Math.min(100000,progress.shards+duplicateShards);state.pity=c.rarity==='SECRET'?0:state.pity+1;if(banner.rarity==='ERROR')state.errorPity=c.rarity==='ERROR'?0:state.errorPity+1}return result}
   function summon(n){if(busy)return;const cost=currentBanner().cost*n;if(state.gems<cost){showToast(`You need ${cost.toLocaleString()} gems to summon.`);playTone(180,.09,'sawtooth',.035);return}state.gems-=cost;currentPull=applyPull(n);save();renderResources();renderBanner();busy=true;playClick();startCutscene(currentPull)}
   function rarityColor(r){return ({R:'#3b82f6',SR:'#a855f7',SSR:'#eab308',SECRET:'#f45ad8',ERROR:'#ff003c'})[r]}
   function startCutscene(list){phase='cutscene';document.body.classList.add('cutscene-active');document.body.classList.remove('error-glitch','error-invert','cutscene-r','cutscene-sr','cutscene-ssr','cutscene-secret','cutscene-error');$('#cutscene-hud').classList.remove('hidden');$('#skip-cutscene').classList.remove('hidden');cutsceneStarted=performance.now();lastTrail=0;impactDone=false;climaxStarted=false;fakeoutDone=false;errorGlitchStarted=0;errorCanvasSnapshot=null;cutsceneStage=0;cutsceneHasSecret=list.some(c=>c.rarity==='SECRET');cutsceneHasError=list.some(c=>c.rarity==='ERROR');const rank={R:0,SR:1,SSR:2,SECRET:3,ERROR:4};cutsceneBest=list.reduce((best,c)=>rank[c.rarity]>rank[best]?c.rarity:best,'R');document.body.classList.add(`cutscene-${cutsceneBest.toLowerCase()}`);meteorColor=rarityColor(cutsceneBest==='SECRET'?'SSR':cutsceneBest);$('#error-glitch-overlay').classList.remove('active');setCutsceneCaption(0);playBuildUp()}
@@ -728,11 +1083,11 @@
   const ADMIN_HASH='c29701fb2efb96071fdcc06b510fb50317c892c05952b5d498df67f5a742b252';
   function populateAdminOptions(){const characterSelect=$('#admin-character-select'),weaponSelect=$('#admin-weapon-select');if(!characterSelect.options.length)characters.forEach(character=>{const option=document.createElement('option');option.value=character.id;option.textContent=`${character.name} · ${character.rarity}`;characterSelect.append(option)});if(!weaponSelect.options.length)weapons.filter(weapon=>weapon.signature).forEach(weapon=>{const option=document.createElement('option');option.value=weapon.id;option.textContent=`${weapon.name} · ${weapon.rarity}`;weaponSelect.append(option)})}
   function renderAdminConsole(){if(!adminAuthenticated)return;populateAdminOptions();$('#admin-force-secret').classList.toggle('active',state.forceNextRarity==='SECRET');$('#admin-force-secret').setAttribute('aria-pressed',String(state.forceNextRarity==='SECRET'));$('#admin-force-error').classList.toggle('active',state.forceNextRarity==='ERROR');$('#admin-force-error').setAttribute('aria-pressed',String(state.forceNextRarity==='ERROR'));$('#admin-force-status').textContent=state.forceNextRarity?`${state.forceNextRarity} GUARANTEED ON NEXT SUMMON`:'NO FORCED RARITY';$('#admin-creator-badge').classList.toggle('active',state.creatorBadge);$('#admin-creator-badge').setAttribute('aria-pressed',String(state.creatorBadge));$('#admin-creator-badge').textContent=state.creatorBadge?'CREATOR BADGE · ENABLED':'CREATOR BADGE · DISABLED';renderCloudPlayerManager()}
-  function openAdminConsole(){if(!adminAuthenticated)return;renderAdminConsole();openModal('admin-console-modal')}
-  function openAdminLogin(){if(adminAuthenticated){openAdminConsole();return}$('#admin-passphrase').value='';$('#admin-login-status').textContent='AUTHENTICATION REQUIRED';if(securityLocked)document.body.classList.add('security-admin-login');openModal('admin-login-modal');$('#admin-passphrase').focus()}
+  function openAdminConsole(){if(!adminAuthenticated||!canManageCloudPlayers())return;renderAdminConsole();openModal('admin-console-modal')}
+  function openAdminLogin(){if(!canManageCloudPlayers()){showToast('Restricted: server-verified Creator/Admin account required.');return}if(adminAuthenticated){openAdminConsole();return}$('#admin-passphrase').value='';$('#admin-login-status').textContent='AUTHENTICATION REQUIRED';if(securityLocked)document.body.classList.add('security-admin-login');openModal('admin-login-modal');$('#admin-passphrase').focus()}
   function clearAdminPassphrase(){$('#admin-passphrase').value=''}
-  async function authenticateAdmin(event){event.preventDefault();const input=$('#admin-passphrase'),status=$('#admin-login-status'),passphrase=input.value;status.textContent='VERIFYING SHA-256 CREDENTIAL';try{if(!window.crypto||!window.crypto.subtle)throw new Error('Web Crypto is unavailable. Open the game through localhost or HTTPS.');const digest=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(passphrase)),hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');input.value='';if(hash!==ADMIN_HASH){status.textContent='ACCESS DENIED · INVALID CREDENTIAL';input.focus();return}adminAuthenticated=true;resumeAfterDevTools();closeModal('admin-login-modal');openAdminConsole()}catch(error){input.value='';status.textContent=`AUTHENTICATION ERROR · ${error.message}`;console.error('Admin SHA-256 authentication failed:',error)}}
-  function commitAdminChange(change,message){if(!adminAuthenticated)return;syncStateFromStorage();change();save();renderResources();renderBanner();renderBannerRateDetails();if(inspectingId)renderInspector();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();updateFarmTimers();renderAdminConsole();if(message)showToast(message)}
+  async function authenticateAdmin(event){event.preventDefault();const input=$('#admin-passphrase'),status=$('#admin-login-status'),passphrase=input.value;status.textContent='VERIFYING CREDENTIAL';try{if(!cloudUser||!cloudSdk)throw new Error('Sign in to a Creator/Admin account first.');const token=await cloudSdk.getIdTokenResult(cloudUser,true);cloudAdminClaim=token.claims.admin===true;if(!canManageCloudPlayers()){input.value='';status.textContent='ACCESS DENIED · NO SERVER ADMIN CLAIM';return}if(!window.crypto||!window.crypto.subtle)throw new Error('Web Crypto is unavailable. Open the game through localhost or HTTPS.');const digest=await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(passphrase)),hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');input.value='';if(hash!==ADMIN_HASH){status.textContent='ACCESS DENIED · INVALID CREDENTIAL';input.focus();return}adminAuthenticated=true;resumeAfterDevTools();closeModal('admin-login-modal');openAdminConsole()}catch(error){input.value='';status.textContent=`AUTHENTICATION ERROR · ${error.message}`;console.error('Admin authentication failed:',error)}}
+  function commitAdminChange(change,message){if(!adminAuthenticated||!canManageCloudPlayers()){showToast('Denied: server-verified Creator/Admin claim required.');return}syncStateFromStorage();change();save();renderResources();renderBanner();renderBannerRateDetails();if(inspectingId)renderInspector();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();updateFarmTimers();renderAdminConsole();if(message)showToast(message)}
   function toggleAdminForceRarity(rarity){if(!adminAuthenticated)return;commitAdminChange(()=>{state.forceNextRarity=state.forceNextRarity===rarity?'':rarity},`${rarity} force-next-pull ${state.forceNextRarity===rarity?'cleared':'armed'}.`)}
   function adminUnlockCharacter(){const id=$('#admin-character-select').value,character=characters.find(item=>item.id===id);if(!character)return;commitAdminChange(()=>{state.collection[id]=Math.max(1,state.collection[id]||0);ensureProgression(id)},`${character.name} unlocked.`)}
   function adminAwakenCharacter(){const id=$('#admin-character-select').value,character=characters.find(item=>item.id===id);if(!character)return;if(progressionFor(id).awakening>=6){showToast(`${character.name} is already at A6.`);return}commitAdminChange(()=>{state.collection[id]=Math.max(1,state.collection[id]||0);const progression=ensureProgression(id);progression.awakening=Math.min(6,progression.awakening+1)},`${character.name} awakened.`)}
@@ -778,11 +1133,13 @@
     wiped.integrityVersion=SAVE_VERSION;wiped.integrity=checksumFor(wiped);return wiped
   }
   function cloudManagerProfile(save,previous,resetPvp=false){
-    const profile=cloudProfileFields(save,previous.username||'unknown');
+    const profile=cloudProfileFields(save,previous.username||'unknown',false,false);
     profile.isBanned=previous.isBanned===true;profile.banReason=previous.banReason||'';
     profile.pvpWins=resetPvp?0:Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
     profile.pvpMatches=resetPvp?0:Number.isSafeInteger(previous.pvpMatches)?Math.max(profile.pvpWins,previous.pvpMatches):profile.pvpWins;
     profile.pvpRecentMatchIds=resetPvp?[]:Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+    profile.pvpOpponentHistory=resetPvp?{}:sanitizeOpponentHistory(previous.pvpOpponentHistory);
+    profile.lastPvpRoomCode=resetPvp?'':(typeof previous.lastPvpRoomCode==='string'?previous.lastPvpRoomCode:'');
     return profile
   }
   async function refreshCloudPlayers(){
@@ -844,7 +1201,12 @@
           }else throw new Error('Unknown player management action.');
           save.integrityVersion=SAVE_VERSION;save.integrity=checksumFor(save)
         }
-        await cloudSdk.updateDoc(reference,cloudManagerProfile(save,previous,action==='wipe'))
+        const updatedProfile=cloudManagerProfile(save,previous,action==='wipe');
+        await cloudSdk.updateDoc(reference,updatedProfile);
+        if(action==='wipe'){
+          const leaderRef=cloudSdk.doc(cloudSdk.db,'pvpLeaderboard',cloudSelectedPlayer);
+          await cloudSdk.setDoc(leaderRef,{username:updatedProfile.username,pvpRating:0,pvpWins:0,pvpMatches:0,showcaseTeam:[],updatedAt:cloudSdk.serverTimestamp()})
+        }
       }
       status.textContent='PLAYER UPDATE COMMITTED.';
       await refreshCloudPlayers()
@@ -883,22 +1245,121 @@
     $('#pvp-leaderboard-self-record').textContent=`${cloudPvpWins.toLocaleString()} / ${cloudPvpMatches.toLocaleString()}`;
     renderPvpRankRewards()
   }
-  async function syncPvpLeaderboard(matchId='',won=false){
-    if(!cloudSdk||!cloudUser||cloudHydratedUid!==cloudUser.uid)return;
+  async function syncPvpLeaderboard(matchId='',won=false,options={}){
+    if(!cloudSdk||!cloudUser||cloudHydratedUid!==cloudUser.uid)return null;
+    if(matchId&&cloudSavePending)await cloudSaveNow();
     const userRef=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),leaderRef=cloudSdk.doc(cloudSdk.db,'pvpLeaderboard',cloudUser.uid);
+    const roomCode=typeof options.roomCode==='string'&&PVP_ROOM_CODE_RE.test(options.roomCode)?options.roomCode:'';
+    const hintedOpponentUid=typeof options.opponentUid==='string'&&options.opponentUid!==cloudUser.uid?options.opponentUid:'';
     const result=await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
       const profileSnapshot=await transaction.get(userRef);
       if(!profileSnapshot.exists())throw new Error('Your cloud profile is not ready for leaderboard sync.');
-      const profile=profileSnapshot.data(),previousWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0,previousMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(previousWins,profile.pvpMatches):previousWins;
+      let roomSnap=null,pairSnap=null,pairRef=null;
+      if(matchId){
+        if(!roomCode||!hintedOpponentUid)return {friendly:true,rewarded:false,ratingDelta:0,wins:0,matches:0,reason:'Thiếu xác thực phòng đấu — không tính RP.'};
+        const roomRef=cloudSdk.doc(cloudSdk.db,'pvpRooms',roomCode);
+        pairRef=cloudSdk.doc(cloudSdk.db,'pvpPairLimits',`${cloudUser.uid}_${hintedOpponentUid}`);
+        [roomSnap,pairSnap]=await Promise.all([transaction.get(roomRef),transaction.get(pairRef)])
+      }
+      const profile=profileSnapshot.data();
+      if(profile.isBanned===true)throw new Error(profile.banReason||'Account suspended.');
+      const previousWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
+      const previousMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(previousWins,profile.pvpMatches):previousWins;
+      const previousRating=Number.isSafeInteger(profile.pvpRating)?Math.max(0,Math.min(100000,profile.pvpRating)):defaults.pvpRating;
       const recent=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
-      if(matchId&&recent.includes(matchId))return {wins:previousWins,matches:previousMatches};
-      const wins=previousWins+(matchId&&won?1:0),matches=previousMatches+(matchId?1:0),rating=Math.max(0,Math.min(100000,Math.floor(state.pvpRating))),matchIds=matchId?[...recent,matchId].slice(-100):recent,showcaseTeam=buildShowcaseTeam();
-      transaction.update(userRef,{pvpRating:rating,pvpWins:wins,pvpMatches:matches,pvpRecentMatchIds:matchIds,showcaseTeam,updatedAt:cloudSdk.serverTimestamp()});
-      transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:rating,pvpWins:wins,pvpMatches:matches,showcaseTeam,updatedAt:cloudSdk.serverTimestamp()},{merge:true});
-      return {wins,matches}
+      const now=Date.now();
+      const baseHistory=sanitizeOpponentHistory(profile.pvpOpponentHistory,now);
+      const baseSave=profile.savedState&&hasValidIntegrity(profile.savedState)?normalizeSaveObject(profile.savedState,canManageCloudPlayers()):recoverCloudSave(profile);
+      if(!matchId){
+        if(!baseSave)throw new Error('Cloud save is incomplete.');
+        const showcaseTeam=buildShowcaseTeam(baseSave);
+        transaction.update(userRef,{showcaseTeam,pvpOpponentHistory:baseHistory,updatedAt:cloudSdk.serverTimestamp()});
+        transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:previousRating,pvpWins:previousWins,pvpMatches:previousMatches,showcaseTeam,updatedAt:cloudSdk.serverTimestamp()});
+        return {wins:previousWins,matches:previousMatches,rating:previousRating,history:baseHistory,friendly:false,rewarded:false,ratingDelta:0}
+      }
+      if(recent.includes(roomCode)||recent.includes(matchId)){
+        return {alreadyRecorded:true,wins:previousWins,matches:previousMatches,rating:previousRating,history:baseHistory,save:baseSave,friendly:false,rewarded:false,ratingDelta:0}
+      }
+      if(!roomSnap||!roomSnap.exists()){
+        return {friendly:true,rewarded:false,ratingDelta:0,wins:previousWins,matches:previousMatches,rating:previousRating,history:baseHistory,reason:'Phòng đấu không được xác thực.'}
+      }
+      const room=roomSnap.data();
+      const verifiedOpp=room.hostUid===cloudUser.uid?room.guestUid:room.guestUid===cloudUser.uid?room.hostUid:'';
+      if(room.status!=='joined'||!verifiedOpp||verifiedOpp===cloudUser.uid||verifiedOpp!==hintedOpponentUid){
+        return {friendly:true,rewarded:false,ratingDelta:0,wins:previousWins,matches:previousMatches,rating:previousRating,history:baseHistory,reason:'Trận đấu không hợp lệ để tính điểm.'}
+      }
+      const localPairCount=countRecentOpponentMatches(baseHistory,verifiedOpp,now);
+      let serverPairCount=0,windowStartVal=null,windowExpired=true;
+      if(pairSnap&&pairSnap.exists()){
+        const pairData=pairSnap.data();
+        const windowStartMs=pairData.windowStart&&typeof pairData.windowStart.toMillis==='function'?pairData.windowStart.toMillis():0;
+        if(windowStartMs>0&&now-windowStartMs<PVP_OPPONENT_WINDOW_MS){
+          windowExpired=false;
+          windowStartVal=pairData.windowStart;
+          serverPairCount=Number.isSafeInteger(pairData.count)?pairData.count:0
+        }
+      }
+      if(serverPairCount>=PVP_MAX_RATED_PER_OPPONENT_24H||localPairCount>=PVP_MAX_RATED_PER_OPPONENT_24H){
+        return {friendly:true,rewarded:false,ratingDelta:0,wins:previousWins,matches:previousMatches,rating:previousRating,history:baseHistory,opponentCount24h:Math.max(serverPairCount,localPairCount),reason:`Đã đủ ${PVP_MAX_RATED_PER_OPPONENT_24H}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận tính điểm với đối thủ này trong 24 giờ.`}
+      }
+      if(!baseSave)throw new Error('Existing Cloud save cannot be safely recovered.');
+      const nextCount=windowExpired?1:serverPairCount+1;
+      const nextPairPayload={lastRoomCode:roomCode,count:nextCount,updatedAt:cloudSdk.serverTimestamp()};
+      if(!pairSnap.exists()){
+        transaction.set(pairRef,{uid:cloudUser.uid,opponentUid:verifiedOpp,windowStart:cloudSdk.serverTimestamp(),...nextPairPayload})
+      }else{
+        transaction.update(pairRef,{windowStart:windowExpired?cloudSdk.serverTimestamp():windowStartVal,...nextPairPayload})
+      }
+      const today=utcDay();
+      if(baseSave.pvpRewardDate!==today){baseSave.pvpRewardDate=today;baseSave.pvpRewardedWins=0;baseSave.pvpRewardedMatches=0;baseSave.pvpRewardedMatchIds=[]}
+      const canReward=baseSave.pvpRewardedMatches<economy.pvp.dailyRewardMatches&&!baseSave.pvpRewardedMatchIds.includes(roomCode);
+      let rewardGems=0,rewardDust=0,ratingDelta=0;
+      if(canReward){
+        const reward=won?economy.pvp.win:economy.pvp.loss;
+        rewardGems=reward.gems;rewardDust=reward.dust;
+        baseSave.pvpRewardedMatchIds=[...baseSave.pvpRewardedMatchIds,roomCode].slice(-50);
+        baseSave.pvpRewardedMatches=Math.min(economy.pvp.dailyRewardMatches,baseSave.pvpRewardedMatches+1);
+        if(won){baseSave.pvpRewardedWins=Math.min(economy.pvp.dailyRewardMatches,baseSave.pvpRewardedWins+1);ratingDelta=25}
+        baseSave.gems=Math.min(MAX_RESOURCE_VALUE,Math.max(0,Math.floor(Number(profile.gems)||0))+rewardGems);
+        baseSave.dust=Math.min(MAX_RESOURCE_VALUE,Math.max(0,Math.floor(Number(profile.dust)||0))+rewardDust)
+      }else{
+        baseSave.gems=Math.min(MAX_RESOURCE_VALUE,Math.max(0,Math.floor(Number(profile.gems)||0)));
+        baseSave.dust=Math.min(MAX_RESOURCE_VALUE,Math.max(0,Math.floor(Number(profile.dust)||0)))
+      }
+      const nextHistory=mergeOpponentHistory(baseHistory,{[verifiedOpp]:[now]},now);
+      const nextRating=Math.max(0,Math.min(100000,previousRating+ratingDelta));
+      const nextWins=previousWins+(won?1:0);
+      const nextMatches=previousMatches+1;
+      const nextRecent=[...recent,roomCode].slice(-100);
+      baseSave.pvpRating=nextRating;
+      baseSave.pvpOpponentHistory=nextHistory;
+      baseSave.lastPvpRoomCode=roomCode;
+      baseSave.integrityVersion=SAVE_VERSION;
+      baseSave.integrity=checksumFor(baseSave);
+      const fields=cloudProfileFields(baseSave,profile.username||cloudUsername.toLowerCase(),false,canManageCloudPlayers());
+      fields.pvpRating=nextRating;
+      fields.pvpWins=nextWins;
+      fields.pvpMatches=nextMatches;
+      fields.pvpRecentMatchIds=nextRecent;
+      fields.pvpOpponentHistory=nextHistory;
+      fields.lastPvpRoomCode=roomCode;
+      fields.savedState.pvpRating=nextRating;
+      fields.savedState.pvpOpponentHistory=nextHistory;
+      fields.savedState.lastPvpRoomCode=roomCode;
+      fields.savedState.integrityVersion=SAVE_VERSION;
+      fields.savedState.integrity=checksumFor(fields.savedState);
+      fields.saveIntegrity=fields.savedState.integrity;
+      transaction.update(userRef,fields);
+      transaction.set(leaderRef,{username:fields.username,pvpRating:nextRating,pvpWins:nextWins,pvpMatches:nextMatches,showcaseTeam:fields.showcaseTeam,updatedAt:cloudSdk.serverTimestamp()});
+      return {friendly:false,rewarded:canReward,ratingDelta,gems:rewardGems,dust:rewardDust,wins:nextWins,matches:nextMatches,rating:nextRating,history:nextHistory,lastRoomCode:roomCode,opponentCount24h:nextCount,save:fields.savedState}
     });
+    if(!result)return null;
     cloudPvpWins=result.wins;cloudPvpMatches=result.matches;
-    if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf()
+    if(result.history)cloudOpponentHistory=result.history;
+    if(result.lastRoomCode)cloudLastPvpRoomCode=result.lastRoomCode;
+    if(result.save)applyCloudSave(result.save,cloudUser.uid);
+    if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf();
+    return result
   }
   function leaderboardText(element,content,className=''){
     const node=document.createElement(element);node.textContent=content;if(className)node.className=className;return node
@@ -972,15 +1433,24 @@
           if(claimed.includes(reward.id)){alreadyClaimed=true;nextSave=saved;return}
           const rating=Number.isFinite(profile.pvpRating)?profile.pvpRating:1000;
           if(rating<reward.minRating)throw new Error(`Reach ${reward.minRating.toLocaleString()} RP to claim this reward.`);
-          nextSave={...saved,gems:Math.max(0,Number(profile.gems)||0)+reward.gems,dust:Math.max(0,Number(profile.dust)||0)+reward.dust,pvpRating:rating,rankRewardsClaimed:[...new Set([...claimed,reward.id])]};
+          nextSave=normalizeSaveObject({...saved,gems:Math.min(MAX_RESOURCE_VALUE,Math.max(0,Math.floor(Number(profile.gems)||0))+reward.gems),dust:Math.min(MAX_RESOURCE_VALUE,Math.max(0,Math.floor(Number(profile.dust)||0))+reward.dust),pvpRating:rating,rankRewardsClaimed:[...new Set([...claimed,reward.id])]},canManageCloudPlayers());
           nextSave.integrityVersion=SAVE_VERSION;nextSave.integrity=checksumFor(nextSave);
-          const fields=cloudProfileFields(nextSave,profile.username||cloudUsername.toLowerCase());
+          const fields=cloudProfileFields(nextSave,profile.username||cloudUsername.toLowerCase(),false,canManageCloudPlayers());
+          fields.pvpRating=Math.max(0,Math.min(100000,Math.floor(rating)));
           fields.pvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
           fields.pvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(fields.pvpWins,profile.pvpMatches):fields.pvpWins;
           fields.pvpRecentMatchIds=Array.isArray(profile.pvpRecentMatchIds)?profile.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
-          fields.isBanned=profile.isBanned===true;fields.banReason=typeof profile.banReason==='string'?profile.banReason:'';
+          fields.pvpOpponentHistory=sanitizeOpponentHistory(profile.pvpOpponentHistory);
+          fields.lastPvpRoomCode=typeof profile.lastPvpRoomCode==='string'&&PVP_ROOM_CODE_RE.test(profile.lastPvpRoomCode)?profile.lastPvpRoomCode:'';
+          fields.savedState.pvpRating=fields.pvpRating;
+          fields.savedState.pvpOpponentHistory=fields.pvpOpponentHistory;
+          fields.savedState.lastPvpRoomCode=fields.lastPvpRoomCode;
+          fields.savedState.integrityVersion=SAVE_VERSION;
+          fields.savedState.integrity=checksumFor(fields.savedState);
+          fields.saveIntegrity=fields.savedState.integrity;
+          nextSave=fields.savedState;
           transaction.update(userRef,fields);
-          transaction.set(leaderRef,{username:profile.username||cloudUsername.toLowerCase(),pvpRating:rating,pvpWins:fields.pvpWins,pvpMatches:fields.pvpMatches,showcaseTeam:fields.showcaseTeam,updatedAt:cloudSdk.serverTimestamp()},{merge:true})
+          transaction.set(leaderRef,{username:fields.username,pvpRating:fields.pvpRating,pvpWins:fields.pvpWins,pvpMatches:fields.pvpMatches,showcaseTeam:fields.showcaseTeam,updatedAt:cloudSdk.serverTimestamp()})
         });
         if(alreadyClaimed){applyCloudSave(nextSave,cloudUser.uid);showToast(`${reward.name} rank reward was already claimed on another device.`);return}
         applyCloudSave(nextSave,cloudUser.uid)
@@ -1008,8 +1478,90 @@
     const growth=(1+(level-1)*.025)*(1+(upgradeLevel-1)*economy.characterUpgrade.statBonusPerLevel)*(1+awakening*.15),atk=Math.floor(character.baseStats.atk*growth)+(weapon?weapon.atk:0),baseHp=Math.floor(character.baseStats.hp*growth)+(weapon?weapon.hp:0),hp=Math.floor(baseHp*(frontline?1.12:.94)),def=Math.floor((character.baseStats.def||0)*growth*(frontline?1.12:.94)),rarityFactor=character.rarity==='ERROR'?1.08:character.rarity==='SECRET'?1.03:1,attack=Math.floor(atk*(frontline?.82:1.02)*rarityFactor*(1+signatureBonus));
     return {id:character.id,name:character.name,image:character.image,rarity:character.rarity,element:pvpRules.elementMap[character.element]||'Glitch',awakening,upgradeLevel,role:frontline?'FRONT':'BACK',atk:Math.max(1,attack),def:Math.max(0,def),maxHp:Math.max(1,hp),hp:Math.max(1,hp),spd:Math.floor(character.baseStats.spd*growth),energy:0,shield:0,guarded:false,slowTurns:0,weaponId:weapon?weapon.id:'',weaponName:weapon?weapon.name:'',signature,signatureBonus,signatureRank,signaturePassive:signature?weapon.passive:''};
   }
-  function pvpMakeMatch(teamA,teamB,practice=false){
-    const match={id:`arena-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`,phase:'ban',practice,teams:[{name:'HOST',units:teamA.map(pvpMakeUnit)},{name:practice?'PRACTICE BOT':'GUEST',units:teamB.map(pvpMakeUnit)}],bans:[null,null],turn:0,turnOwner:0,turnDeadline:Date.now()+PVP_BAN_MS,skillPoints:[3,3],logs:[],anomaly:'',reverseSpeed:false,winner:null,resultReason:''};
+  function pvpUpdateModeBanner(text='',isFriendly=false){
+    const banner=$('#pvp-mode-banner');if(!banner)return;
+    banner.textContent=text;
+    banner.classList.toggle('hidden',!text);
+    banner.classList.toggle('is-friendly',!!isFriendly)
+  }
+  async function pvpFetchPairCount24h(opponentUid){
+    const now=Date.now();
+    const localCount=Math.max(countRecentOpponentMatches(state.pvpOpponentHistory,opponentUid,now),countRecentOpponentMatches(cloudOpponentHistory,opponentUid,now));
+    if(!cloudSdk||!cloudUser||!opponentUid)return localCount;
+    try{
+      const pairRef=cloudSdk.doc(cloudSdk.db,'pvpPairLimits',`${cloudUser.uid}_${opponentUid}`);
+      const snap=await cloudSdk.getDoc(pairRef);
+      if(!snap.exists())return localCount;
+      const data=snap.data();
+      const windowStartMs=data.windowStart&&typeof data.windowStart.toMillis==='function'?data.windowStart.toMillis():0;
+      if(windowStartMs>0&&now-windowStartMs<PVP_OPPONENT_WINDOW_MS){
+        const serverCount=Number.isSafeInteger(data.count)?data.count:0;
+        return Math.max(localCount,serverCount)
+      }
+      return localCount
+    }catch(error){
+      console.warn('Could not read PvP opponent cap:',error);
+      return localCount
+    }
+  }
+  async function pvpRegisterRoom(){
+    const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for(let attempt=0;attempt<4;attempt++){
+      let suffix='';
+      for(let i=0;i<5;i++)suffix+=alphabet[Math.floor(Math.random()*alphabet.length)];
+      const code=`ASTRA-${suffix}`,roomRef=cloudSdk.doc(cloudSdk.db,'pvpRooms',code);
+      try{
+        await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+          const snap=await transaction.get(roomRef);
+          if(snap.exists())throw new Error('ROOM_COLLISION');
+          transaction.set(roomRef,{
+            hostUid:cloudUser.uid,
+            hostUsername:cloudUsername.toLowerCase(),
+            guestUid:'',
+            guestUsername:'',
+            status:'waiting',
+            createdAt:cloudSdk.serverTimestamp(),
+            updatedAt:cloudSdk.serverTimestamp()
+          })
+        });
+        return code
+      }catch(error){
+        if(error&&error.message==='ROOM_COLLISION')continue;
+        throw error
+      }
+    }
+    throw new Error('Không thể khởi tạo mã phòng đấu. Vui lòng thử lại.')
+  }
+  async function pvpJoinVerifiedRoom(code){
+    const roomRef=cloudSdk.doc(cloudSdk.db,'pvpRooms',code);
+    return cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+      const snap=await transaction.get(roomRef);
+      if(!snap.exists())throw new Error('Phòng đấu không tồn tại hoặc đã đóng.');
+      const room=snap.data();
+      if(room.hostUid===cloudUser.uid)throw new Error('CHẶN TỰ ĐẤU: Không thể dùng cùng một tài khoản ở 2 tab để tự đấu với chính mình.');
+      if(room.status!=='waiting')throw new Error('Phòng đấu này đã có người tham gia hoặc đã đóng.');
+      const createdMs=room.createdAt&&typeof room.createdAt.toMillis==='function'?room.createdAt.toMillis():0;
+      if(createdMs>0&&Date.now()-createdMs>30*60*1000)throw new Error('Phòng đấu đã hết hạn.');
+      transaction.update(roomRef,{
+        guestUid:cloudUser.uid,
+        guestUsername:cloudUsername.toLowerCase(),
+        status:'joined',
+        updatedAt:cloudSdk.serverTimestamp()
+      });
+      return {hostUid:room.hostUid,hostUsername:room.hostUsername||'OPPONENT'}
+    })
+  }
+  function pvpCleanupWaitingRoom(code){
+    if(!code||!cloudSdk||!cloudUser||!cloudSdk.deleteDoc)return;
+    const roomRef=cloudSdk.doc(cloudSdk.db,'pvpRooms',code);
+    cloudSdk.deleteDoc(roomRef).catch(()=>{})
+  }
+  function pvpMakeMatch(teamA,teamB,practice=false,meta={}){
+    const id=typeof meta.id==='string'&&meta.id?meta.id:`arena-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
+    const roomCode=typeof meta.roomCode==='string'?meta.roomCode:'';
+    const friendly=!!meta.friendly;
+    const opponentUsername=typeof meta.opponentUsername==='string'?meta.opponentUsername.slice(0,24):'';
+    const match={id,roomCode,friendly,phase:'ban',practice,teams:[{name:cloudUsername?cloudUsername.toUpperCase().slice(0,16):'HOST',units:teamA.map(pvpMakeUnit)},{name:practice?'PRACTICE BOT':(opponentUsername?opponentUsername.toUpperCase().slice(0,16):'GUEST'),units:teamB.map(pvpMakeUnit)}],bans:[null,null],turn:0,turnOwner:0,turnDeadline:Date.now()+PVP_BAN_MS,skillPoints:[3,3],logs:[],anomaly:'',reverseSpeed:false,winner:null,resultReason:''};
     match.turnOwner=pvpFastSide(match,false);
     return match
   }
@@ -1046,7 +1598,9 @@
     pvpRenderRoster();renderPvpRating();pvpShowSection('pvp-lobby');openModal('pvp-modal')
   }
   function pvpDestroyPeer(){
-    pvpArena.role='';pvpArena.match=null;pvpArena.banSubmitted=false;pvpArena.botTurnScheduled=0;
+    if(pvpArena.role==='host'&&pvpArena.roomRegistered&&pvpArena.roomCode&&!pvpArena.match)pvpCleanupWaitingRoom(pvpArena.roomCode);
+    pvpArena.role='';pvpArena.match=null;pvpArena.banSubmitted=false;pvpArena.botTurnScheduled=0;pvpArena.roomRegistered=false;pvpArena.opponentUid='';pvpArena.opponentUsername='';pvpArena.friendly=false;pvpArena.friendlyReason='';pvpArena.opponentMatches24h=0;pvpArena.resultHandledId='';pvpArena.resultMessage='';pvpArena.lastEmoteReceivedAt=0;
+    pvpUpdateModeBanner('');
     window.clearInterval(pvpArena.timer);window.clearTimeout(pvpArena.botTimer);pvpArena.timer=0;pvpArena.botTimer=0;
     if(pvpArena.peer){const peer=pvpArena.peer;pvpArena.peer=null;pvpArena.connection=null;try{peer.destroy()}catch(error){console.warn('Could not close PvP PeerJS connection:',error)}}
   }
@@ -1056,17 +1610,50 @@
   function pvpEnterConnection(code){$('#pvp-room-code').textContent=code;$('#pvp-connection').classList.remove('hidden');$('#pvp-lobby').classList.add('hidden');$('#pvp-ban-phase').classList.add('hidden');$('#pvp-battle').classList.add('hidden')}
   function pvpPeerError(error){const message=error&&error.type?error.type:String(error||'unknown error');pvpSetConnectionStatus(`Connection error · ${message}. Check the room code and try again.`);pvpSetStatus(`PeerJS error: ${message}.`);console.error('PvP PeerJS error:',error)}
   function pvpSend(message){if(!pvpArena.connection||!pvpArena.connection.open)return false;try{pvpArena.connection.send(message);return true}catch(error){console.error('Could not send PvP data:',error);pvpSetConnectionStatus('The data channel failed. Reconnect to the room.');return false}}
-  function pvpHandleConnectionData(message){
-    if(!message||typeof message!=='object')return;
+  async function pvpHandleConnectionData(message){
+    if(!message||typeof message!=='object'||typeof message.type!=='string')return;
     if(message.type==='hello'&&pvpArena.role==='host'&&!pvpArena.match){
       const guestTeam=pvpNormalizeTeam(message.team);
       if(!guestTeam){pvpSend({type:'error',message:'Invalid squad. Select five unique owned characters.'});pvpSetConnectionStatus('Opponent sent an invalid squad.');return}
       const hostTeam=pvpNormalizeTeam(pvpTeamDescriptors(pvpArena.teamIds));
       if(!hostTeam){pvpSetConnectionStatus('Your squad is no longer valid. Reopen the Arena.');return}
-      pvpArena.match=pvpMakeMatch(hostTeam,guestTeam);pvpArena.localSide=0;pvpArena.activeUnitId=pvpActiveUnits(pvpArena.match,0)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(pvpArena.match,1)[0]?.id||'';pvpEnterMatch();pvpBroadcastStart();return
+      let guestUid='',guestUsername='GUEST',friendly=true,friendlyReason='Phòng đấu chưa được xác thực — chế độ giao hữu.';
+      if(pvpArena.roomRegistered&&pvpArena.roomCode&&cloudSdk&&cloudUser){
+        try{
+          const roomSnap=await cloudSdk.getDoc(cloudSdk.doc(cloudSdk.db,'pvpRooms',pvpArena.roomCode));
+          if(!roomSnap.exists())throw new Error('Phòng đấu chưa được đăng ký trên máy chủ.');
+          const room=roomSnap.data();
+          if(room.status!=='joined'||!room.guestUid||room.guestUid===cloudUser.uid){
+            pvpSend({type:'error',message:'Đối thủ chưa xác thực phòng đấu hợp lệ.'});
+            pvpSetConnectionStatus('Chặn ghép trận: đối thủ chưa xác thực phòng trên Firestore.');
+            return
+          }
+          guestUid=room.guestUid;guestUsername=room.guestUsername||'GUEST';
+          const count24h=await pvpFetchPairCount24h(guestUid);
+          pvpArena.opponentUid=guestUid;pvpArena.opponentUsername=guestUsername;pvpArena.opponentMatches24h=count24h;
+          const guestForcedFriendly=message.friendly===true;
+          friendly=count24h>=PVP_MAX_RATED_PER_OPPONENT_24H||guestForcedFriendly;
+          friendlyReason=friendly?`GIAO HỮU · Đã đủ ${PVP_MAX_RATED_PER_OPPONENT_24H}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận tính điểm với ${guestUsername.toUpperCase()} trong 24 giờ — không cộng/trừ RP & thưởng.`:'';
+          pvpUpdateModeBanner(friendly?friendlyReason:`TRẬN TÍNH ĐIỂM · Đấu với ${guestUsername.toUpperCase()} (${count24h}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận trong 24h)`,friendly)
+        }catch(error){
+          pvpSetConnectionStatus(`Lỗi xác thực phòng đấu: ${cloudErrorMessage(error)}`);
+          return
+        }
+      }
+      if(pvpArena.match)return;
+      pvpArena.friendly=friendly;pvpArena.friendlyReason=friendlyReason;
+      pvpArena.match=pvpMakeMatch(hostTeam,guestTeam,false,{id:pvpArena.roomCode||`arena-${Date.now().toString(36)}`,roomCode:pvpArena.roomCode,friendly,opponentUsername:guestUsername});
+      pvpArena.localSide=0;pvpArena.activeUnitId=pvpActiveUnits(pvpArena.match,0)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(pvpArena.match,1)[0]?.id||'';
+      pvpEnterMatch();pvpBroadcastStart();return
     }
-    if(message.type==='start'&&pvpArena.role==='guest'){
+    if(message.type==='start'&&pvpArena.role==='guest'&&!pvpArena.match){
+      if(!pvpArena.roomRegistered||!pvpArena.opponentUid){pvpSetConnectionStatus('Không thể bắt đầu trận chưa xác thực phòng.');return}
       const match=pvpNormalizeSnapshot(message.match);if(!match)return;
+      match.id=pvpArena.roomCode;match.roomCode=pvpArena.roomCode;match.practice=false;
+      match.friendly=match.friendly||pvpArena.friendly;
+      pvpArena.friendly=match.friendly;
+      if(match.friendly&&!pvpArena.friendlyReason)pvpArena.friendlyReason=`GIAO HỮU · Trận đấu với ${pvpArena.opponentUsername.toUpperCase()} không tính RP & thưởng.`;
+      pvpUpdateModeBanner(match.friendly?pvpArena.friendlyReason:`TRẬN TÍNH ĐIỂM · Đấu với ${pvpArena.opponentUsername.toUpperCase()} (${pvpArena.opponentMatches24h}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận trong 24h)`,match.friendly);
       pvpArena.match=match;pvpArena.localSide=1;pvpArena.activeUnitId=pvpActiveUnits(match,1)[0]?.id||'';pvpArena.targetId=pvpActiveUnits(match,0)[0]?.id||'';pvpEnterMatch();return
     }
     if(message.type==='ban'&&pvpArena.role==='host'&&pvpArena.match&&pvpArena.match.phase==='ban'){
@@ -1075,59 +1662,130 @@
       pvpArena.match.bans[1]=id;pvpLog(`${pvpArena.match.teams[1].name} banned ${pvpCharacter(id).name}.`);pvpResolveBans();if(pvpArena.match.phase==='ban')pvpRenderBan();return
     }
     if(message.type==='action'&&pvpArena.role==='host'&&pvpArena.match&&pvpArena.match.phase==='battle'){
+      if(typeof message.action!=='string'||typeof message.unitId!=='string'||typeof message.targetId!=='string')return;
       pvpApplyAction(1,message.action,message.unitId,message.targetId);return
     }
     if(message.type==='snapshot'&&pvpArena.role==='guest'){
+      if(!pvpArena.match)return;
       const match=pvpNormalizeSnapshot(message.match);if(!match)return;
-      const wasFinished=pvpArena.match&&pvpArena.match.phase==='finished';pvpArena.match=match;
+      if(match.id!==pvpArena.match.id)return;
+      match.roomCode=pvpArena.match.roomCode;
+      match.practice=false;
+      match.friendly=pvpArena.match.friendly||match.friendly;
+      const wasFinished=pvpArena.match.phase==='finished';
+      if(wasFinished&&match.phase!=='finished')return;
+      pvpArena.match=match;
       if(!wasFinished&&match.phase==='finished'){window.clearInterval(pvpArena.timer);pvpArena.timer=0;pvpPresentResult()}
       else if(match.phase==='ban')pvpRenderBan();
       else pvpRenderBattle();
       return
     }
-    if(message.type==='emote')pvpDisplayEmote(1-pvpArena.localSide,Number(message.index));
-    if(message.type==='error'&&typeof message.message==='string')pvpSetConnectionStatus(message.message)
+    if(message.type==='emote'){
+      const now=Date.now();
+      if(now-pvpArena.lastEmoteReceivedAt<1000)return;
+      pvpArena.lastEmoteReceivedAt=now;
+      pvpDisplayEmote(1-pvpArena.localSide,Number(message.index));
+      return
+    }
+    if(message.type==='error'&&typeof message.message==='string')pvpSetConnectionStatus(message.message.slice(0,220))
   }
   function pvpNormalizeSnapshot(source){
-    if(!source||typeof source!=='object'||!Array.isArray(source.teams)||source.teams.length!==2||!Array.isArray(source.bans)||!Array.isArray(source.skillPoints))return null;
+    if(!isRecord(source)||!Array.isArray(source.teams)||source.teams.length!==2||!Array.isArray(source.bans)||source.bans.length!==2||!Array.isArray(source.skillPoints)||source.skillPoints.length!==2)return null;
     if(!['ban','battle','finished'].includes(source.phase))return null;
     const teams=[];
     for(const team of source.teams){
-      if(!team||!Array.isArray(team.units)||team.units.length!==5)return null;
+      if(!isRecord(team)||!Array.isArray(team.units)||team.units.length!==5)return null;
       const units=[];
       for(const incoming of team.units){
-        if(!incoming||!pvpCharacter(incoming.id)||!Number.isFinite(incoming.hp)||!Number.isFinite(incoming.maxHp)||!Number.isFinite(incoming.atk)||!Number.isFinite(incoming.spd))return null;
+        if(!isRecord(incoming)||typeof incoming.id!=='string'||!pvpCharacter(incoming.id)||!Number.isFinite(incoming.hp)||!Number.isFinite(incoming.maxHp)||!Number.isFinite(incoming.atk)||!Number.isFinite(incoming.spd))return null;
         const character=pvpCharacter(incoming.id);
-        units.push({...pvpMakeUnit({id:character.id,level:1,awakening:0,weaponId:''},units.length),...incoming,name:character.name,image:character.image,hp:Math.max(0,Math.min(100000,incoming.hp)),maxHp:Math.max(1,Math.min(100000,incoming.maxHp)),atk:Math.max(1,Math.min(100000,incoming.atk)),spd:Math.max(1,Math.min(10000,incoming.spd)),energy:Math.max(0,Math.min(100,Number(incoming.energy)||0)),shield:Math.max(0,Math.min(100000,Number(incoming.shield)||0)),awakening:Math.max(0,Math.min(6,Number(incoming.awakening)||0)),guarded:incoming.guarded===true,slowTurns:Math.max(0,Math.min(3,Number(incoming.slowTurns)||0))})
+        const safeWeapon=typeof incoming.weaponId==='string'?pvpWeapon(incoming.weaponId):null;
+        const sig=!!(safeWeapon&&safeWeapon.signature&&safeWeapon.characterId===character.id);
+        const sigRank=sig?Math.max(1,Math.min(5,Math.floor(Number(incoming.signatureRank)||1))):1;
+        const baseUnit=pvpMakeUnit({id:character.id,level:1,upgradeLevel:Math.max(1,Math.min(economy.characterUpgrade.maxLevel,Math.floor(Number(incoming.upgradeLevel)||1))),awakening:Math.max(0,Math.min(6,Math.floor(Number(incoming.awakening)||0))),weaponId:safeWeapon?safeWeapon.id:'',weaponRefinement:sigRank},units.length);
+        units.push({
+          ...baseUnit,
+          name:character.name,
+          image:character.image,
+          rarity:character.rarity,
+          element:pvpRules.elementMap[character.element]||'Glitch',
+          role:units.length<2?'FRONT':'BACK',
+          hp:Math.max(0,Math.min(100000,Math.floor(incoming.hp))),
+          maxHp:Math.max(1,Math.min(100000,Math.floor(incoming.maxHp))),
+          atk:Math.max(1,Math.min(100000,Math.floor(incoming.atk))),
+          def:Math.max(0,Math.min(100000,Number.isFinite(incoming.def)?Math.floor(incoming.def):baseUnit.def)),
+          spd:Math.max(1,Math.min(10000,Math.floor(incoming.spd))),
+          energy:Math.max(0,Math.min(100,Number(incoming.energy)||0)),
+          shield:Math.max(0,Math.min(100000,Number(incoming.shield)||0)),
+          guarded:incoming.guarded===true,
+          slowTurns:Math.max(0,Math.min(3,Math.floor(Number(incoming.slowTurns)||0))),
+          signature:sig,
+          signatureRank:sigRank,
+          signatureBonus:sig?.35+(sigRank-1)*.0625:0,
+          signaturePassive:sig?safeWeapon.passive:''
+        })
       }
       teams.push({name:String(team.name||'OPPONENT').slice(0,24),units})
     }
-    const safe={...source,teams,bans:source.bans.map(id=>typeof id==='string'&&pvpCharacter(id)?id:null),skillPoints:source.skillPoints.map(value=>Math.max(0,Math.min(5,Number(value)||0))),turn:Math.max(0,Math.floor(Number(source.turn)||0)),turnOwner:source.turnOwner===1?1:0,logs:Array.isArray(source.logs)?source.logs.slice(-12).map(entry=>String(entry).slice(0,180)):[],turnDeadline:Number.isFinite(source.turnDeadline)?source.turnDeadline:Date.now(),winner:source.winner===0||source.winner===1?source.winner:null};
-    return safe
+    return {
+      id:typeof source.id==='string'?source.id.slice(0,64):'',
+      roomCode:typeof source.roomCode==='string'&&PVP_ROOM_CODE_RE.test(source.roomCode)?source.roomCode:'',
+      friendly:source.friendly===true,
+      phase:source.phase,
+      practice:false,
+      teams,
+      bans:source.bans.map(id=>typeof id==='string'&&pvpCharacter(id)?id:null),
+      skillPoints:source.skillPoints.map(value=>Math.max(0,Math.min(5,Math.floor(Number(value)||0)))),
+      turn:Math.max(0,Math.min(500,Math.floor(Number(source.turn)||0))),
+      turnOwner:source.turnOwner===1?1:0,
+      logs:Array.isArray(source.logs)?source.logs.slice(-12).map(entry=>String(entry).slice(0,180)):[],
+      anomaly:typeof source.anomaly==='string'?source.anomaly.slice(0,80):'',
+      reverseSpeed:source.reverseSpeed===true,
+      turnDeadline:Number.isFinite(source.turnDeadline)?source.turnDeadline:Date.now(),
+      winner:source.winner===0||source.winner===1?source.winner:null,
+      resultReason:typeof source.resultReason==='string'?source.resultReason.slice(0,80):''
+    }
   }
   function pvpBindConnection(connection){
     pvpArena.connection=connection;
-    connection.on('open',()=>{if(pvpArena.role==='host'){pvpSetConnectionStatus('Opponent connected. Exchanging squads...')}else{pvpSetConnectionStatus('Connected. Sending your squad...');pvpSend({type:'hello',team:pvpTeamDescriptors(pvpArena.teamIds)})}});
+    connection.on('open',()=>{if(pvpArena.role==='host'){pvpSetConnectionStatus('Opponent connected. Verifying room & squads...')}else{pvpSetConnectionStatus('Connected. Sending verified handshake...');pvpSend({type:'hello',team:pvpTeamDescriptors(pvpArena.teamIds),friendly:pvpArena.friendly})}});
     connection.on('data',pvpHandleConnectionData);
     connection.on('close',()=>{if(pvpArena.match&&pvpArena.match.phase!=='finished'){pvpSetConnectionStatus('Opponent disconnected. The match is no longer synchronized.');pvpLog('Opponent disconnected.')}})
   }
-  function pvpCreateRoom(){
+  async function pvpCreateRoom(){
+    if(accountSuspended)return;
+    if(!cloudUser||!cloudSdk){pvpSetStatus('Đăng nhập tài khoản để tạo phòng PvP.');return}
     if(pvpArena.teamIds.length!==5){pvpSetStatus('Select exactly five owned Waifus first.');return}
     if(typeof window.Peer!=='function'){pvpSetStatus('PeerJS failed to load. Check your connection and reload.');return}
-    pvpDestroyPeer();pvpArena.role='host';pvpArena.teamIds=[...pvpArena.teamIds];pvpArena.roomCode=pvpRoomCode();pvpEnterConnection(pvpArena.roomCode);pvpSetConnectionStatus('Opening room signal...');
+    pvpDestroyPeer();pvpArena.role='host';pvpArena.teamIds=[...pvpArena.teamIds];pvpSetStatus('Đang đăng ký phòng đấu bảo mật trên Cloud...');
+    let code;
+    try{code=await pvpRegisterRoom()}
+    catch(error){pvpArena.role='';pvpSetStatus(`Không thể tạo phòng đấu: ${cloudErrorMessage(error)}`);console.error('PvP room registration failed:',error);return}
+    pvpArena.roomCode=code;pvpArena.roomRegistered=true;pvpEnterConnection(code);pvpSetConnectionStatus('Opening room signal...');
     try{
-      pvpArena.peer=new window.Peer(pvpArena.roomCode);
-      pvpArena.peer.on('open',id=>{if(pvpArena.role!=='host')return;pvpArena.roomCode=id;pvpEnterConnection(id);pvpSetConnectionStatus('Room ready. Share the code and wait for an opponent.')});
+      pvpArena.peer=new window.Peer(code);
+      pvpArena.peer.on('open',id=>{if(pvpArena.role!=='host')return;pvpEnterConnection(id);pvpSetConnectionStatus('Phòng đã sẵn sàng. Chia sẻ mã phòng cho đối thủ.')});
       pvpArena.peer.on('connection',connection=>{if(pvpArena.connection){connection.close();return}pvpBindConnection(connection)});
       pvpArena.peer.on('error',pvpPeerError);pvpArena.peer.on('disconnected',()=>pvpSetConnectionStatus('Signaling server disconnected. Reconnect to continue.'))
     }catch(error){pvpPeerError(error)}
   }
-  function pvpJoinRoom(){
+  async function pvpJoinRoom(){
+    if(accountSuspended)return;
+    if(!cloudUser||!cloudSdk){pvpSetStatus('Đăng nhập tài khoản để vào phòng PvP.');return}
     if(pvpArena.teamIds.length!==5){pvpSetStatus('Select exactly five owned Waifus first.');return}
     if(typeof window.Peer!=='function'){pvpSetStatus('PeerJS failed to load. Check your connection and reload.');return}
     const code=$('#pvp-room-input').value.trim().toUpperCase();
-    if(!/^ASTRA-[A-HJ-NP-Z2-9]{5}$/.test(code)){pvpSetStatus('Enter a valid room code, for example ASTRA-ABCDE.');return}
-    pvpDestroyPeer();pvpArena.role='guest';pvpArena.teamIds=[...pvpArena.teamIds];pvpArena.roomCode=code;pvpEnterConnection(code);pvpSetConnectionStatus('Connecting to host...');
+    if(!PVP_ROOM_CODE_RE.test(code)){pvpSetStatus('Enter a valid room code, for example ASTRA-ABCDE.');return}
+    pvpDestroyPeer();pvpArena.role='guest';pvpArena.teamIds=[...pvpArena.teamIds];pvpSetStatus('Đang xác thực mã phòng với máy chủ...');
+    let verified;
+    try{verified=await pvpJoinVerifiedRoom(code)}
+    catch(error){pvpArena.role='';pvpSetStatus(cloudErrorMessage(error));console.error('PvP room join failed:',error);return}
+    const count24h=await pvpFetchPairCount24h(verified.hostUid);
+    pvpArena.roomCode=code;pvpArena.roomRegistered=true;pvpArena.opponentUid=verified.hostUid;pvpArena.opponentUsername=verified.hostUsername;pvpArena.opponentMatches24h=count24h;
+    pvpArena.friendly=count24h>=PVP_MAX_RATED_PER_OPPONENT_24H;
+    pvpArena.friendlyReason=pvpArena.friendly?`GIAO HỮU · Đã đủ ${PVP_MAX_RATED_PER_OPPONENT_24H}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận tính điểm với ${verified.hostUsername.toUpperCase()} trong 24 giờ — không cộng/trừ RP & thưởng.`:'';
+    pvpUpdateModeBanner(pvpArena.friendly?pvpArena.friendlyReason:`TRẬN TÍNH ĐIỂM · Đấu với ${verified.hostUsername.toUpperCase()} (${count24h}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận trong 24h)`,pvpArena.friendly);
+    pvpEnterConnection(code);pvpSetConnectionStatus('Connecting to host...');
     try{
       pvpArena.peer=new window.Peer();
       pvpArena.peer.on('open',()=>{if(pvpArena.role!=='guest')return;const connection=pvpArena.peer.connect(code,{reliable:true});pvpBindConnection(connection)});
@@ -1221,7 +1879,7 @@
     if(target)pvpArena.targetId=target.id;
     $('#pvp-turn-label').textContent=`TURN ${match.turn} · ${match.turnOwner===side?'YOUR MOVE':'OPPONENT TURN'}`;
     $('#pvp-local-name').textContent='YOUR TEAM';
-    $('#pvp-enemy-name').textContent=match.practice?'PRACTICE BOT':'OPPONENT';
+    $('#pvp-enemy-name').textContent=match.practice?'PRACTICE BOT':(match.teams[enemy].name||'OPPONENT');
     $('#pvp-local-sp').textContent=`SKILL POINTS · ${match.skillPoints[side]}/5`;$('#pvp-enemy-sp').textContent=`SKILL POINTS · ${match.skillPoints[enemy]}/5`;
     $('#pvp-anomaly').textContent=match.anomaly;$('#pvp-anomaly').classList.toggle('hidden',!match.anomaly);
     pvpRenderUnits(side,$('#pvp-local-team'));pvpRenderUnits(enemy,$('#pvp-enemy-team'));
@@ -1329,33 +1987,60 @@
     const match=pvpArena.match;if(!match||match.phase==='finished')return;
     match.phase='finished';match.winner=winner;match.resultReason=reason;window.clearInterval(pvpArena.timer);window.clearTimeout(pvpArena.botTimer);pvpArena.timer=0;pvpArena.botTimer=0;pvpLog(`${match.teams[winner].name} wins — ${reason}.`);pvpPresentResult();pvpBroadcastMatch()
   }
-  function pvpClaimReward(match,localWon){
-    if(!match||match.practice)return {rewarded:false,gems:0,dust:0};
-    if(state.pvpRewardDate!==utcDay()){state.pvpRewardDate=utcDay();state.pvpRewardedWins=0;state.pvpRewardedMatches=0;state.pvpRewardedMatchIds=[]}
-    if(state.pvpRewardedMatchIds.includes(match.id)||state.pvpRewardedMatches>=economy.pvp.dailyRewardMatches)return {rewarded:false,gems:0,dust:0};
-    const reward=localWon?economy.pvp.win:economy.pvp.loss;
-    state.pvpRewardedMatchIds.push(match.id);state.pvpRewardedMatchIds=state.pvpRewardedMatchIds.slice(-50);state.pvpRewardedMatches++;
-    if(localWon){state.pvpRewardedWins++;state.pvpRating+=25}
-    state.gems+=reward.gems;state.dust+=reward.dust;save();renderResources();renderPvpRating();
-    showToast(localWon?`PvP victory! +25 Rating · +${reward.gems} Gems · +${reward.dust} Starlight Dust.`:`PvP defeat · +${reward.gems} Gems · +${reward.dust} Starlight Dust.`);
-    return {rewarded:true,gems:reward.gems,dust:reward.dust}
+  function pvpClaimReward(){
+    return {rewarded:false,gems:0,dust:0}
   }
-  function pvpRecordCompetitiveResult(match,localWon){
-    if(match.practice||pvpArena.resultHandledId===match.id)return {rewarded:false,gems:0,dust:0};
-    pvpArena.resultHandledId=match.id;syncStateFromStorage();
-    const reward=pvpClaimReward(match,localWon);
-    if(cloudUser)syncPvpLeaderboard(match.id,localWon).catch(error=>{console.error('Could not sync PvP result to the leaderboard:',error);showToast('PvP result saved locally, but leaderboard sync failed.')})
-    return reward
+  async function pvpRecordCompetitiveResult(match,localWon){
+    const resultEl=$('#pvp-match-result');
+    if(!match||match.practice||match.friendly||!cloudUser||!cloudSdk)return;
+    resultEl.textContent='ĐANG XÁC MINH & LƯU KẾT QUẢ TRẬN ĐẤU…';
+    try{
+      const outcome=await syncPvpLeaderboard(match.id,localWon,{roomCode:match.roomCode||pvpArena.roomCode,opponentUid:pvpArena.opponentUid});
+      if(!outcome){
+        pvpArena.resultMessage=`${localWon?'VICTORY':'DEFEAT'} · KHÔNG ĐỒNG BỘ ĐƯỢC CLOUD`;
+      }else if(outcome.alreadyRecorded){
+        pvpArena.resultMessage=`${localWon?'VICTORY':'DEFEAT'} · TRẬN ĐẤU ĐÃ ĐƯỢC GHI NHẬN TRƯỚC ĐÓ`;
+      }else if(outcome.friendly){
+        pvpArena.friendly=true;
+        match.friendly=true;
+        pvpArena.resultMessage=`${localWon?'VICTORY':'DEFEAT'} (GIAO HỮU) · ${outcome.reason||'KHÔNG CỘNG/TRỪ RP & KHÔNG THƯỞNG'}`;
+        pvpUpdateModeBanner(pvpArena.resultMessage,true);
+        showToast(outcome.reason||'Trận giao hữu: không cộng/trừ RP và không thưởng.')
+      }else if(outcome.rewarded){
+        pvpArena.resultMessage=`${localWon?`VICTORY · +${outcome.ratingDelta} RP`:'DEFEAT · +0 RP'} · +${outcome.gems} GEMS · +${outcome.dust} DUST (${outcome.opponentCount24h}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận với đối thủ này)`;
+        showToast(localWon?`PvP victory! +${outcome.ratingDelta} RP · +${outcome.gems} Gems · +${outcome.dust} Dust.`:`PvP defeat · +${outcome.gems} Gems · +${outcome.dust} Dust.`)
+      }else{
+        pvpArena.resultMessage=`${localWon?'VICTORY':'DEFEAT'} · ĐÃ ĐẠT GIỚI HẠN THƯỞNG PVP TRONG NGÀY`
+      }
+    }catch(error){
+      const errText=cloudErrorMessage(error);
+      if(/permission|insufficient/i.test(errText)){
+        pvpArena.resultMessage=`${localWon?'VICTORY':'DEFEAT'} (GIAO HỮU) · Đã đạt giới hạn ${PVP_MAX_RATED_PER_OPPONENT_24H}/2 trận tính điểm với đối thủ này trong 24h hoặc phòng không hợp lệ.`
+      }else{
+        pvpArena.resultMessage=`${localWon?'VICTORY':'DEFEAT'} · LỖI ĐỒNG BỘ BXH: ${errText}`
+      }
+      console.error('Could not record competitive PvP result:',error)
+    }
+    if(pvpArena.match&&pvpArena.match.id===match.id){
+      resultEl.textContent=pvpArena.resultMessage;
+      renderResources();renderPvpRating()
+    }
   }
   function pvpPresentResult(){
     const match=pvpArena.match;if(!match||match.phase!=='finished')return;
     const localWon=match.winner===pvpArena.localSide,result=$('#pvp-match-result');result.classList.remove('hidden','pvp-win','pvp-loss');result.classList.add(localWon?'pvp-win':'pvp-loss');
-    if(match.practice)result.textContent=`PRACTICE ${localWon?'VICTORY':'DEFEAT'} · NO RATING OR REWARDS`;
-    else{
-      let reward=pvpRecordCompetitiveResult(match,localWon);
-      if(!reward.rewarded&&state.pvpRewardDate===utcDay()&&state.pvpRewardedMatchIds.includes(match.id))reward={rewarded:true,...(localWon?economy.pvp.win:economy.pvp.loss)};
-      if(reward.rewarded)result.textContent=`${localWon?'VICTORY · +25 RATING':'DEFEAT'} · +${reward.gems} GEMS · +${reward.dust} DUST`;
-      else result.textContent=pvpDayMatches()>=economy.pvp.dailyRewardMatches?`${localWon?'VICTORY':'DEFEAT'} · DAILY REWARD CAP REACHED`:`${localWon?'VICTORY':'DEFEAT'} · MATCH COMPLETE`
+    if(match.practice){
+      result.textContent=`PRACTICE ${localWon?'VICTORY':'DEFEAT'} · NO RATING OR REWARDS`
+    }else if(match.friendly||pvpArena.friendly){
+      const note=pvpArena.friendlyReason||`GIAO HỮU · Đã đủ ${PVP_MAX_RATED_PER_OPPONENT_24H}/${PVP_MAX_RATED_PER_OPPONENT_24H} trận tính điểm với đối thủ này trong 24 giờ — không cộng/trừ RP & không thưởng.`;
+      result.textContent=`${localWon?'VICTORY':'DEFEAT'} · ${note}`;
+      pvpUpdateModeBanner(note,true)
+    }else if(pvpArena.resultHandledId===match.id){
+      if(pvpArena.resultMessage)result.textContent=pvpArena.resultMessage
+    }else{
+      pvpArena.resultHandledId=match.id;
+      pvpArena.resultMessage='';
+      pvpRecordCompetitiveResult(match,localWon)
     }
     renderPvpRating()
   }
@@ -1378,7 +2063,7 @@
   function setBarFill(selector,value,max){$(selector).style.transform=`scaleX(${Math.max(0,Math.min(1,value/max))})`}
   function characterUpgradeCost(currentLevel){return Math.round(200*currentLevel*1.25/10)*10}
   function renderInspector(){if(!inspectingId)return;const c=characters.find(item=>item.id===inspectingId);if(!c)return;const p=progressionFor(c.id),rank=p.awakening,level=p.level,upgradeLevel=p.upgradeLevel,stats=characterStats(c),atk=stats.atk,hp=stats.hp,spd=stats.spd,def=stats.def,power=stats.power;const nextCost=level<100?levelCost(level):0,shardCost=rank<6?awakeningCosts[rank]:0;
-    setCharacterImage($('#inspector-portrait'),c);$('#inspector-portrait').alt=c.name;decorateMotionPortrait($('#inspector-portrait'),c,$('.inspector-art'));$('#inspector-name').textContent=c.name;$('#inspector-title').textContent=c.title;$('#inspector-lore').textContent=c.lore;$('#inspector-rarity').textContent=`${c.rarity} · ${c.element.toUpperCase()}`;$('#verified-player-id-text').textContent=`S1 VERIFIED // ${state.playerId}`;$('#creator-badge').classList.toggle('hidden',!state.creatorBadge);$('.inspector-art').style.setProperty('--rarity-color',rarityColor(c.rarity));$('.inspector-art').classList.toggle('error-inspector',c.rarity==='ERROR');$('#inspector-level').textContent=String(level);$('#inspector-awakening').textContent=rank?`A${rank} · ${'★'.repeat(rank)}`:'A0 · UNAWAKENED';setBarFill('#level-progress-bar',level-1,99);
+    setCharacterImage($('#inspector-portrait'),c);$('#inspector-portrait').alt=c.name;decorateMotionPortrait($('#inspector-portrait'),c,$('.inspector-art'));$('#inspector-name').textContent=c.name;$('#inspector-title').textContent=c.title;$('#inspector-lore').textContent=c.lore;$('#inspector-rarity').textContent=`${c.rarity} · ${c.element.toUpperCase()}`;$('#verified-player-id-text').textContent=`S1 VERIFIED // ${state.playerId}`;$('#creator-badge').classList.toggle('hidden',!(state.creatorBadge&&canManageCloudPlayers()));$('.inspector-art').style.setProperty('--rarity-color',rarityColor(c.rarity));$('.inspector-art').classList.toggle('error-inspector',c.rarity==='ERROR');$('#inspector-level').textContent=String(level);$('#inspector-awakening').textContent=rank?`A${rank} · ${'★'.repeat(rank)}`:'A0 · UNAWAKENED';setBarFill('#level-progress-bar',level-1,99);
     $('#stat-atk').textContent=atk.toLocaleString();$('#stat-hp').textContent=hp.toLocaleString();$('#stat-spd').textContent=spd.toLocaleString();$('#stat-def').textContent=def.toLocaleString();$('#stat-power').textContent=power.toLocaleString();setBarFill('#bar-atk',atk,1800);setBarFill('#bar-hp',hp,13000);setBarFill('#bar-spd',spd,850);setBarFill('#bar-def',def,1000);renderWeaponSlot(c);
     $('#character-upgrade-level').textContent=`Lv.${upgradeLevel} / ${economy.characterUpgrade.maxLevel}`;
     const upgradeButton=$('#character-upgrade');
@@ -1430,6 +2115,8 @@
   const FRAME_STEP=1000/60;let last=0,fpsFrames=0,fpsTime=0,frameAccumulator=0;
   $('#account-form').addEventListener('submit',accountSubmit);
   $('#account-mode').addEventListener('click',()=>{accountMode=accountMode==='login'?'register':'login';$('#account-submit').textContent=accountMode==='login'?'LOG IN':'CREATE ACCOUNT';$('#account-mode').textContent=accountMode==='login'?'CREATE ACCOUNT':'BACK TO LOG IN';$('#account-password').setAttribute('autocomplete',accountMode==='login'?'current-password':'new-password');accountStatus(accountMode==='login'?'SIGN IN TO YOUR ASTRA ACCOUNT.':'CREATE AN ACCOUNT WITH A UNIQUE USERNAME.')});
+  const accountGoogleBtn=$('#account-google');if(accountGoogleBtn)accountGoogleBtn.addEventListener('click',accountGoogleSignIn);
+  const accountLinkGoogleBtn=$('#account-link-google');if(accountLinkGoogleBtn)accountLinkGoogleBtn.addEventListener('click',accountLinkGoogle);
   $('#account-import-local').addEventListener('click',cloudImportLocalSave);
   $('#account-import-logout').addEventListener('click',accountLogout);
   $('#account-logout').addEventListener('click',accountLogout);
@@ -1498,8 +2185,7 @@
   $('#continue').addEventListener('click',finishReveal);$('#secret-close').addEventListener('click',closeSecret);
   $('#secret-overlay').addEventListener('click',e=>{if(!e.target.closest('#secret-close'))closeSecret()});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))closeModal('pvp-leaderboard-modal');else if(!$('#pvp-modal').classList.contains('hidden'))pvpCloseArena();else document.querySelectorAll('.modal').forEach(m=>{if(m.id!=='account-modal')m.classList.add('hidden')});clearAdminPassphrase();if(!$('#secret-overlay').classList.contains('hidden'))closeSecret()}});
-  window.addEventListener('storage',event=>{if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){integrityViolation=false;save();showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector();if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf()});
+  window.addEventListener('storage',event=>{if(event.key===DEVICE_REG_KEY){readDeviceReg();return}if(event.key!==SAVE_KEY)return;state=loadState();if(integrityViolation){if(!cloudUser){integrityViolation=false;save()}else integrityViolation=false;showIntegrityWarning()}renderResources();renderPvpRating();if(!$('#rift-modal').classList.contains('hidden'))renderFarm();if(!$('#archive-modal').classList.contains('hidden'))renderArchive();if(inspectingId)renderInspector();if(!$('#pvp-leaderboard-modal').classList.contains('hidden'))renderPvpLeaderboardSelf()});
   initializePortraitMotion();initializeDevToolsProtection();resize();window.addEventListener('resize',resize,{passive:true});renderBanner();renderBannerRateDetails();renderResources();save();if(integrityViolation){integrityViolation=false;showIntegrityWarning()}requestAnimationFrame(frame);
   window.addEventListener('astra-firebase-ready',initializeFirebaseAccount,{once:true});
-  if(window.ASTRA_FIREBASE_SDK||window.ASTRA_FIREBASE_ERROR)initializeFirebaseAccount();
 })();

@@ -240,7 +240,21 @@ body.error-glitch .cutscene-hud:after{content:"";position:fixed;z-index:3;inset:
 .account-primary{border-color:#43b7c8;background:linear-gradient(105deg,#176171,#30445e);font-weight:700}
 .account-mode{background:rgba(255,255,255,.025);color:#a7dce5}
 .account-import{border-color:#d4a84e;background:linear-gradient(100deg,#55411b,#28211a);color:#ffe7ac}
-.account-primary:disabled,.account-mode:disabled,.account-import:disabled{opacity:.45;cursor:not-allowed}
+.account-primary:disabled,.account-mode:disabled,.account-import:disabled,.account-google:disabled,.account-link-google:disabled{opacity:.45;cursor:not-allowed}
+.account-divider{display:flex;align-items:center;gap:10px;margin:12px 0 4px;color:#7f8a9f;font:8px var(--mono);letter-spacing:1.2px}
+.account-divider::before,.account-divider::after{content:'';flex:1;height:1px;background:rgba(122,194,214,.2)}
+.account-google{width:100%;min-height:42px;margin-top:6px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid rgba(255,255,255,.26);border-radius:3px;background:linear-gradient(110deg,rgba(255,255,255,.1),rgba(218,232,255,.06));color:#f4f7ff;font:700 9px var(--mono);letter-spacing:.7px;cursor:pointer;transition:.18s}
+.account-google:hover:not(:disabled){border-color:#8fc7ff;background:linear-gradient(110deg,rgba(255,255,255,.16),rgba(130,180,255,.12));box-shadow:0 0 18px rgba(100,175,255,.22)}
+.account-google .google-icon{width:16px;height:16px;flex:0 0 auto}
+.account-google-hint{margin:8px 0 0;color:#93a1b8;font:8px/1.55 var(--mono)}
+.account-google-hint b{color:#b7ecff}
+.account-link-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)}
+.account-link-status{color:#9ca8bf;font:8px/1.4 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-link-status.linked{color:#7ee6b4}
+.account-link-google{padding:6px 9px;border:1px solid rgba(110,185,255,.45);border-radius:5px;background:rgba(44,86,145,.32);color:#e4f1ff;font:700 8px var(--mono);letter-spacing:.5px;white-space:nowrap;cursor:pointer;transition:.18s}
+.account-link-google:hover:not(:disabled){border-color:#93cdff;background:rgba(66,118,188,.48)}
+.pvp-mode-banner{margin:10px 0 0;padding:8px 12px;border:1px solid rgba(255,194,76,.45);border-radius:8px;background:rgba(72,49,14,.42);color:#ffe4a8;font:700 9px/1.5 var(--mono);letter-spacing:.5px}
+.pvp-mode-banner.is-friendly{border-color:rgba(255,112,138,.55);background:rgba(78,18,34,.45);color:#ffd0da}
 .account-footnote{display:block;margin-top:16px;color:#72798b;font:7px/1.6 var(--mono)}
 .account-indicator{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 6px;border:1px solid rgba(91,204,217,.16);border-radius:3px;background:rgba(8,15,23,.65)}
 .account-indicator>span{max-width:118px;overflow:hidden;color:#94dce7;font:7px var(--mono);letter-spacing:.5px;text-overflow:ellipsis;white-space:nowrap}

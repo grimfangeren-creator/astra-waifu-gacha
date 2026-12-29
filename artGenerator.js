@@ -168,6 +168,7 @@
   }
   function indexElement(index){return window.GACHA_DATA.characters[index].element}
   function shade(hex,amount){const n=parseInt(hex.slice(1),16),r=Math.max(0,Math.min(255,(n>>16)+amount)),g=Math.max(0,Math.min(255,((n>>8)&255)+amount)),b=Math.max(0,Math.min(255,(n&255)+amount));return `rgb(${r},${g},${b})`}
-  function generate(){const generated=window.GACHA_DATA.characters.filter(c=>c.rarity==='R'||c.rarity==='SR'||c.rarity==='SSR');for(let i=0;i<generated.length;i++)generated[i].image=drawPortrait(generated[i],i)}
+  function deepFreeze(value){if(!value||typeof value!=='object'||Object.isFrozen(value))return value;Object.freeze(value);for(const key of Object.keys(value))deepFreeze(value[key]);return value}
+  function generate(){const generated=window.GACHA_DATA.characters.filter(c=>c.rarity==='R'||c.rarity==='SR'||c.rarity==='SSR');for(let i=0;i<generated.length;i++)generated[i].image=drawPortrait(generated[i],i);deepFreeze(window.GACHA_DATA);Object.defineProperty(window,'GACHA_DATA',{value:window.GACHA_DATA,writable:false,configurable:false,enumerable:true})}
   generate();
 })();

@@ -39,6 +39,12 @@
       <p id="account-status" role="status" aria-live="polite">CONNECTING TO CLOUD ARCHIVE…</p>
       <button id="account-submit" class="account-primary" type="submit" disabled>LOG IN</button>
       <button id="account-mode" class="account-mode" type="button" disabled>CREATE ACCOUNT</button>
+      <div id="account-oauth-divider" class="account-divider"><span>HOẶC</span></div>
+      <button id="account-google" class="account-google" type="button" disabled>
+        <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.7-2.6C16.9 3.3 14.7 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"/><path fill="#4285F4" d="M21.2 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.5c-.3 1.2-1 2.2-2.1 2.9l3.3 2.5c1.9-1.8 2.5-4.4 2.5-7.7z"/><path fill="#FBBC05" d="M6 12c0-.6.1-1.2.3-1.8L3 7.6C2.6 8.9 2.4 10.4 2.4 12s.2 3.1.6 4.4l3.3-2.6C6.1 13.2 6 12.6 6 12z"/><path fill="#34A853" d="M12 21.6c2.7 0 5-.9 6.7-2.4l-3.3-2.5c-.9.6-2 1-3.4 1-2.6 0-4.9-1.8-5.7-4.2L3 16.1c1.6 3.3 5 5.5 9 5.5z"/></svg>
+        <span>ĐĂNG NHẬP / LIÊN KẾT GOOGLE (GMAIL)</span>
+      </button>
+      <p id="account-google-hint" class="account-google-hint">Người chơi cũ vẫn đăng nhập Username/Password bình thường, rồi vào <b>MENU → LIÊN KẾT GOOGLE (GMAIL)</b> để gắn Gmail thật vào tài khoản hiện tại.</p>
       <button id="account-import-local" class="account-import hidden" type="button">IMPORT LOCAL SAVE TO CLOUD</button>
       <button id="account-import-logout" class="account-mode hidden" type="button">LOG OUT</button>
       <small class="account-footnote">Username is used as a private sign-in alias. Never reuse a password from another service.</small>
@@ -65,7 +71,14 @@
     <div id="menu-modal" class="modal menu-modal hidden" role="dialog" aria-modal="true" aria-labelledby="menu-title">
       <section class="menu-panel">
         <div class="modal-heading"><div><span class="eyebrow">ARCHIVE CONFIGURATION</span><h2 id="menu-title">SYSTEM MENU</h2></div><button class="close-button" data-close="menu-modal" type="button" aria-label="Close menu">×</button></div>
-        <div class="menu-account"><span>PLAYER ACCOUNT</span><div class="account-indicator"><span id="account-username">OFFLINE</span><button id="account-logout" type="button">LOGOUT</button></div></div>
+        <div class="menu-account">
+          <span>PLAYER ACCOUNT</span>
+          <div class="account-indicator"><span id="account-username">OFFLINE</span><button id="account-logout" type="button">LOGOUT</button></div>
+          <div class="account-link-row">
+            <small id="account-link-status" class="account-link-status">CHƯA LIÊN KẾT GMAIL</small>
+            <button id="account-link-google" class="account-link-google hidden" type="button">LIÊN KẾT GOOGLE (GMAIL)</button>
+          </div>
+        </div>
         <div class="menu-actions" aria-label="Game settings and utilities">
           <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="true" aria-label="Mute sound">SOUND ON</button>
           <button id="giftcode-open" class="giftcode-open" type="button">GIFT CODE</button>
@@ -356,6 +369,7 @@
         <div class="pvp-rating-box"><span>RATING</span><b id="pvp-rating">1,000</b><small id="pvp-reward-cap">10/10 MATCH REWARDS</small></div>
         <button id="pvp-close" class="close-button" type="button" aria-label="Close PvP Arena">×</button>
       </header>
+      <div id="pvp-mode-banner" class="pvp-mode-banner hidden" role="status" aria-live="polite"></div>
       <section id="pvp-lobby" class="pvp-lobby">
         <div class="pvp-setup-copy"><span class="eyebrow">PRE-BATTLE · SELECT FIVE</span><p>Pick five owned Waifus. Your first two are Frontline; the remaining three are Backline. Both sides ban one unit before combat.</p></div>
         <div id="pvp-roster-grid" class="pvp-roster-grid"></div>
@@ -446,12 +460,38 @@
         import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
         import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')
       ]);
-      const app=appSdk.initializeApp(window.GACHA_DATA.firebaseConfig);
-      window.ASTRA_FIREBASE_SDK={app,auth:authSdk.getAuth(app),db:firestoreSdk.getFirestore(app),onAuthStateChanged:authSdk.onAuthStateChanged,createUserWithEmailAndPassword:authSdk.createUserWithEmailAndPassword,signInWithEmailAndPassword:authSdk.signInWithEmailAndPassword,signOut:authSdk.signOut,deleteUser:authSdk.deleteUser,getIdTokenResult:authSdk.getIdTokenResult,doc:firestoreSdk.doc,collection:firestoreSdk.collection,getDoc:firestoreSdk.getDoc,getDocs:firestoreSdk.getDocs,setDoc:firestoreSdk.setDoc,updateDoc:firestoreSdk.updateDoc,onSnapshot:firestoreSdk.onSnapshot,runTransaction:firestoreSdk.runTransaction,serverTimestamp:firestoreSdk.serverTimestamp,query:firestoreSdk.query,orderBy:firestoreSdk.orderBy,limit:firestoreSdk.limit};
+      const app=appSdk.initializeApp({...window.GACHA_DATA.firebaseConfig});
+      const sdk=Object.freeze({
+        app,
+        auth:authSdk.getAuth(app),
+        db:firestoreSdk.getFirestore(app),
+        onAuthStateChanged:authSdk.onAuthStateChanged,
+        createUserWithEmailAndPassword:authSdk.createUserWithEmailAndPassword,
+        signInWithEmailAndPassword:authSdk.signInWithEmailAndPassword,
+        GoogleAuthProvider:authSdk.GoogleAuthProvider,
+        signInWithPopup:authSdk.signInWithPopup,
+        linkWithPopup:authSdk.linkWithPopup,
+        signOut:authSdk.signOut,
+        deleteUser:authSdk.deleteUser,
+        getIdTokenResult:authSdk.getIdTokenResult,
+        doc:firestoreSdk.doc,
+        collection:firestoreSdk.collection,
+        getDoc:firestoreSdk.getDoc,
+        getDocs:firestoreSdk.getDocs,
+        setDoc:firestoreSdk.setDoc,
+        updateDoc:firestoreSdk.updateDoc,
+        deleteDoc:firestoreSdk.deleteDoc,
+        onSnapshot:firestoreSdk.onSnapshot,
+        runTransaction:firestoreSdk.runTransaction,
+        serverTimestamp:firestoreSdk.serverTimestamp,
+        query:firestoreSdk.query,
+        orderBy:firestoreSdk.orderBy,
+        limit:firestoreSdk.limit
+      });
+      window.dispatchEvent(new CustomEvent('astra-firebase-ready',{detail:{sdk,error:null}}));
     } catch (error) {
-      window.ASTRA_FIREBASE_ERROR=error;
+      window.dispatchEvent(new CustomEvent('astra-firebase-ready',{detail:{sdk:null,error}}));
     }
-    window.dispatchEvent(new Event('astra-firebase-ready'));
   </script>
   <script>loadAstraScript('game.js');</script>
 </body>
