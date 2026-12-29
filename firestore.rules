@@ -47,7 +47,7 @@ service cloud.firestore {
         && request.resource.data.pvpRecentMatchIds.size() <= 100
         && request.resource.data.usedCodes is list
         && request.resource.data.savedState is map
-        && request.resource.data.savedState.integrityVersion in [7, 8]
+        && request.resource.data.savedState.integrityVersion in [7, 8, 9]
         && request.resource.data.saveIntegrity is string
         && request.resource.data.saveIntegrity == request.resource.data.savedState.integrity
         && request.resource.data.showcaseTeam is list

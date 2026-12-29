@@ -3,7 +3,7 @@
   const {characters,rates,pityLimit,errorPityLimit,banners,dustRewards,duplicateShards,awakeningCosts,riftStages,weapons,pvpRules,economy}=window.GACHA_DATA;
   const byRarity=Object.fromEntries(['R','SR','SSR','SECRET','ERROR'].map(r=>[r,characters.filter(c=>c.rarity===r)]));
   const worldBossCharacters=characters.filter(character=>['SSR','SECRET','ERROR'].includes(character.rarity));
-  const SAVE_KEY='waifu_gacha_s1_verified',CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
+  const SAVE_KEY='waifu_gacha_s1_verified',SAVE_VERSION=9,CUTSCENE_MS=5000,ERROR_PITY_LIMIT=errorPityLimit,MAX_STAMINA=100,STAMINA_REGEN_MS=5000,RAID_STAMINA_COST=20,EXPEDITION_CYCLE_MS=30000,EXPEDITION_MAX_MS=2*60*60*1000,WORLD_BOSS_COOLDOWN_MS=60*60*1000,WEAPON_REFINEMENT_GEM_COSTS=[500,1000,2000,3500];
   const PVP_BAN_MS=15000,PVP_TURN_MS=20000;
   const INTEGRITY_DOMAIN_SEED='astra:s1:archive-integrity:7:9f3b7c2d';
   const CLOUD_OWNER_KEY=`${SAVE_KEY}:owner`;
@@ -71,11 +71,20 @@
   function checksumForV5(value){const codes=[...new Set(Array.isArray(value.redeemedGiftcodes)?value.redeemedGiftcodes.filter(code=>typeof code==='string').map(code=>code.toUpperCase()):[])].sort();return fnv1a(JSON.stringify([5,checksumForV4(value),codes]))}
   function checksumForV6(value){const duplicates=Object.entries(value.weaponDuplicates&&typeof value.weaponDuplicates==='object'?value.weaponDuplicates:{}).sort(([a],[b])=>a.localeCompare(b)),refinements=Object.entries(value.weaponRefinements&&typeof value.weaponRefinements==='object'?value.weaponRefinements:{}).sort(([a],[b])=>a.localeCompare(b)),refill=[value.staminaRefillDate||'',value.staminaRefillCount||0];return fnv1a(JSON.stringify([6,checksumForV5(value),refill,duplicates,refinements]))}
   function checksumForV7(value){return fnv1a(`${INTEGRITY_DOMAIN_SEED}:${JSON.stringify([7,checksumForV6(value)])}`)}
-  function checksumFor(value){
+  function checksumForV8(value){
     const upgrades=Object.entries(value.progression&&typeof value.progression==='object'?value.progression:{}).map(([id,p])=>[id,p&&Number.isFinite(p.upgradeLevel)?p.upgradeLevel:1]).sort(([a],[b])=>a.localeCompare(b));
     const economyState=[value.dailyClaimDate||'',value.farmGemClaimDate||'',value.farmGemClaims||0,value.pvpRewardDate||'',value.pvpRewardedWins||0,value.pvpRewardedMatches||0,Array.isArray(value.pvpRewardedMatchIds)?value.pvpRewardedMatchIds:[],Array.isArray(value.rankRewardsClaimed)?value.rankRewardsClaimed:[],[...new Set(Array.isArray(value.clearedRaidStages)?value.clearedRaidStages:[])].sort((a,b)=>a-b),Array.isArray(value.expeditionSlots)?value.expeditionSlots:[],value.expeditionLastClaimAt||0];
     return fnv1a(`astra:s1:archive-integrity:8:4ce12a9b:${JSON.stringify([8,checksumForV7(value),upgrades,economyState])}`)
   }
+  function canonicalSaveValue(value,root=false){
+    if(Array.isArray(value))return value.map(item=>canonicalSaveValue(item));
+    if(value&&typeof value==='object'){
+      const keys=Object.keys(value).filter(key=>!root||key!=='integrity'&&key!=='integrityVersion').sort();
+      return Object.fromEntries(keys.map(key=>[key,canonicalSaveValue(value[key])]))
+    }
+    return value
+  }
+  function checksumFor(value){return fnv1a(`astra:s1:archive-integrity:9:all-state:${JSON.stringify([SAVE_VERSION,canonicalSaveValue(value,true)])}`)}
   function lockdownForDevTools(){if(securityLocked||adminAuthenticated)return;securityLocked=true;securityLockStartedAt=performance.now();document.body.classList.add('security-locked');const overlay=$('#security-lockdown');overlay.classList.remove('hidden');overlay.setAttribute('aria-hidden','false')}
   function resumeAfterDevTools(){if(!securityLocked)return;const pausedFor=performance.now()-securityLockStartedAt;securityLocked=false;securityConsoleProbeActive=false;if(phase==='cutscene')cutsceneStarted+=pausedFor;if(raidBattle)raidBattle.startedAt+=pausedFor;if(worldBossBattle)worldBossBattle.startedAt+=pausedFor;if(pvpArena.match&&pvpArena.match.phase!=='finished'){pvpArena.match.turnDeadline+=pausedFor;if(pvpArena.role==='host'||pvpArena.role==='practice')pvpBroadcastMatch()}document.body.classList.remove('security-locked','security-admin-login');const overlay=$('#security-lockdown');overlay.classList.add('hidden');overlay.setAttribute('aria-hidden','true')}
   function securityDimensionsShowDevTools(){if(adminAuthenticated||document.hidden||navigator.maxTouchPoints>0||window.innerWidth<=1024)return false;const touch=window.matchMedia('(pointer: coarse)').matches&&(innerWidth<1100||innerHeight<800),mobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);if(touch||mobile||window.visualViewport&&Math.abs(window.visualViewport.scale-1)>.08)return false;return outerWidth-innerWidth-securityBaseWidthDelta>160||outerHeight-innerHeight-securityBaseHeightDelta>160}
@@ -110,7 +119,9 @@
     const validV5=value.integrityVersion===5&&value.integrity===checksumForV5(value);
     const validV6=value.integrityVersion===6&&value.integrity===checksumForV6(value);
     const validV7=value.integrityVersion===7&&value.integrity===checksumForV7(value);
-    return value.integrityVersion===8&&value.integrity===checksumFor(value)||validV7||validV6||validV5||validV4||validV3||validV2||legacy
+    const validV8=value.integrityVersion===8&&value.integrity===checksumForV8(value);
+    const validV9=value.integrityVersion===SAVE_VERSION&&value.integrity===checksumFor(value);
+    return validV9||validV8||validV7||validV6||validV5||validV4||validV3||validV2||legacy
   }
   function freshState(){return {...defaults,collection:{},progression:{},expeditionSlots:['','',''],clearedRaidStages:[],unlockedWeapons:[],equippedWeapons:{},staminaUpdatedAt:Date.now(),playerId:`PID-${createPlayerId()}`,worldBossId:randomWorldBossId(),worldBossRefreshAt:Date.now()+WORLD_BOSS_COOLDOWN_MS}}
   function loadState(){
@@ -173,7 +184,7 @@
       }
     }catch(error){console.warn('Could not parse saved game state:',error);integrityViolation=true;return freshState()}
   }
-  function save(){try{const payload={...state,integrityVersion:8,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload));if(cloudUser&&!cloudSyncing)scheduleCloudSave(payload)}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
+  function save(){try{const payload={...state,integrityVersion:SAVE_VERSION,integrity:checksumFor(state)};localStorage.setItem(SAVE_KEY,JSON.stringify(payload));if(cloudUser&&!cloudSyncing)scheduleCloudSave(payload)}catch(error){console.error('Could not save game state:',error);showToast('Save failed. Check browser storage permissions.')}}
   function accountStatus(message,isError=false){const status=$('#account-status');status.textContent=message;status.classList.toggle('error',isError)}
   function cloudErrorMessage(error){return error&&typeof error.message==='string'?error.message.replace(/^Firebase:\s*/,'').slice(0,220):'Cloud service request failed.'}
   function cloudProfileFields(payload,username,includeModeration=false){
@@ -231,7 +242,7 @@
     overlay.setAttribute('aria-hidden',String(!accountSuspended));
     $('#account-ban-reason').textContent=accountSuspended?`ACCOUNT SUSPENDED // ${reason}`:'';
   }
-  function cloudPayload(){return {...state,integrityVersion:8,integrity:checksumFor(state)}}
+  function cloudPayload(){return {...state,integrityVersion:SAVE_VERSION,integrity:checksumFor(state)}}
   function isRecord(value){return !!value&&typeof value==='object'&&!Array.isArray(value)}
   function mergeCloudCounts(...sources){
     const merged={};
@@ -270,7 +281,7 @@
         ...(Array.isArray(profile.usedCodes)?profile.usedCodes:[])
       ].filter(code=>typeof code==='string').map(code=>code.toUpperCase()))]
     };
-    recovered.integrityVersion=8;recovered.integrity=checksumFor(recovered);
+    recovered.integrityVersion=SAVE_VERSION;recovered.integrity=checksumFor(recovered);
     return recovered
   }
   function isInitialSave(payload){
@@ -323,47 +334,51 @@
     if(!cloudUser||!cloudSdk||accountSuspended)return;
     if(cloudHydratedUid!==cloudUser.uid)throw new Error('Cloud save blocked until this account has been hydrated from Firestore.');
     window.clearTimeout(cloudSaveTimer);cloudSavePending=false;cloudSyncing=true;
+    const uid=cloudUser.uid,reference=cloudSdk.doc(cloudSdk.db,'users',uid);
+    let outcome;
     try{
-      const reference=cloudSdk.doc(cloudSdk.db,'users',cloudUser.uid),snapshot=await cloudSdk.getDoc(reference);
-      if(snapshot.exists()){
-        const previous=snapshot.data();
-        if(previous.isBanned===true){setAccountSuspended(previous.banReason||'Account suspended.');throw new Error(previous.banReason||'Account suspended.')}
-        if(isInitialSave(payload)&&cloudProfileHasProgress(previous)){
-          const authoritative=previous.savedState&&hasValidIntegrity(previous.savedState)?previous.savedState:recoverCloudSave(previous);
-          if(!authoritative)throw new Error('Existing Firestore data cannot be recovered; refusing to overwrite it.');
-          applyCloudSave(authoritative,cloudUser.uid);
-          accountStatus('EXISTING FIRESTORE SAVE RESTORED · DEFAULT OVERWRITE BLOCKED');
-          return
-        }
-        if(previous.savedState&&hasValidIntegrity(previous.savedState)&&previous.savedState.integrity!==cloudLastSaveIntegrity){
-          applyCloudSave(previous.savedState,cloudUser.uid);
-          accountStatus('NEWER FIRESTORE SAVE RESTORED');
-          return
-        }
-        if(previous.savedState&&!hasValidIntegrity(previous.savedState)){
-          const recovered=recoverCloudSave(previous);
-          if(!recovered)throw new Error('Existing Firestore save failed integrity and recovery; refusing to overwrite it.');
-          if(recovered.integrity!==cloudLastSaveIntegrity){
-            applyCloudSave(recovered,cloudUser.uid);
-            accountStatus('EXISTING FIRESTORE DATA RECOVERED · DEFAULT OVERWRITE BLOCKED');
-            return
+      outcome=await cloudSdk.runTransaction(cloudSdk.db,async transaction=>{
+        const snapshot=await transaction.get(reference);
+        if(snapshot.exists()){
+          const previous=snapshot.data();
+          if(previous.isBanned===true)return {banned:previous.banReason||'Account suspended.'};
+          if(previous.savedState&&hasValidIntegrity(previous.savedState)){
+            if(previous.savedState.integrity!==cloudLastSaveIntegrity){
+              return {restore:previous.savedState,status:'NEWER FIRESTORE SAVE RESTORED'}
+            }
+          }else if(previous.savedState||cloudProfileHasProgress(previous)){
+            const recovered=recoverCloudSave(previous);
+            if(!recovered)throw new Error('Existing Firestore save cannot be recovered; refusing to overwrite it.');
+            if(recovered.integrity!==cloudLastSaveIntegrity)return {restore:recovered,status:'EXISTING FIRESTORE DATA RECOVERED · DEFAULT OVERWRITE BLOCKED'}
           }
-        }
-        const fields=cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase());
-        fields.pvpWins=Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
-        fields.pvpMatches=Number.isSafeInteger(previous.pvpMatches)?Math.max(fields.pvpWins,previous.pvpMatches):fields.pvpWins;
-        fields.pvpRecentMatchIds=Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
-        await cloudSdk.updateDoc(reference,fields)
-      }else{
-        await cloudSdk.setDoc(reference,cloudProfileFields(payload,cloudUsername.toLowerCase(),true))
+          if(isInitialSave(payload)&&cloudProfileHasProgress(previous)){
+            const authoritative=previous.savedState&&hasValidIntegrity(previous.savedState)?previous.savedState:recoverCloudSave(previous);
+            if(!authoritative)throw new Error('Existing Firestore data cannot be recovered; refusing to overwrite it.');
+            if(!isInitialSave(authoritative))return {restore:authoritative,status:'EXISTING FIRESTORE SAVE RESTORED · DEFAULT OVERWRITE BLOCKED'}
+          }
+          const fields=cloudProfileFields(payload,previous.username||cloudUsername.toLowerCase());
+          fields.pvpWins=Number.isSafeInteger(previous.pvpWins)?Math.max(0,previous.pvpWins):0;
+          fields.pvpMatches=Number.isSafeInteger(previous.pvpMatches)?Math.max(fields.pvpWins,previous.pvpMatches):fields.pvpWins;
+          fields.pvpRecentMatchIds=Array.isArray(previous.pvpRecentMatchIds)?previous.pvpRecentMatchIds.filter(id=>typeof id==='string').slice(-100):[];
+          transaction.update(reference,fields)
+        }else transaction.set(reference,cloudProfileFields(payload,cloudUsername.toLowerCase(),true));
+        return {saved:true}
+      });
+      if(outcome.banned){setAccountSuspended(outcome.banned);throw new Error(outcome.banned)}
+      if(outcome.restore){
+        applyCloudSave(outcome.restore,uid);accountStatus(outcome.status);
+        return
       }
       cloudLastSaveIntegrity=payload.integrity;
-      try{localStorage.setItem(CLOUD_OWNER_KEY,cloudUser.uid)}catch(error){console.warn('Could not record cloud profile owner:',error)}
+      try{localStorage.setItem(CLOUD_OWNER_KEY,uid)}catch(error){console.warn('Could not record cloud profile owner:',error)}
       accountStatus('CLOUD SAVE SYNCED');
     }catch(error){
       throw error
-    }finally{cloudSyncing=false}
-    if(cloudUser&&!accountSuspended)syncPvpLeaderboard().catch(error=>{console.error('Could not refresh the public showcase team:',error)})
+    }finally{
+      cloudSyncing=false;
+      if(cloudUser&&cloudUser.uid===uid&&!accountSuspended&&cloudPayload().integrity!==payload.integrity)scheduleCloudSave()
+    }
+    if(outcome.saved&&cloudUser&&!accountSuspended)syncPvpLeaderboard().catch(error=>{console.error('Could not refresh the public showcase team:',error)})
   }
   function applyCloudSave(payload,uid){
     if(!hasValidIntegrity(payload))throw new Error('Cloud save integrity verification failed.');
@@ -404,7 +419,7 @@
         else authoritative=recoverCloudSave(profile);
         if(authoritative){
           applyCloudSave(authoritative,user.uid);cloudHydratedUid=user.uid;
-          if(!profile.savedState||profile.savedState.integrityVersion!==8||profile.savedState.integrity!==authoritative.integrity)await cloudSaveNow(cloudPayload())
+          if(!profile.savedState||profile.savedState.integrityVersion!==SAVE_VERSION||profile.savedState.integrity!==authoritative.integrity)await cloudSaveNow(cloudPayload())
         }else if(cloudProfileHasProgress(profile)){
           throw new Error('Existing Firestore data is incomplete and cannot be safely recovered. No default save was written.')
         }else if(localSaveCanMigrate(user.uid)){
@@ -430,7 +445,8 @@
         if(cloudHydratedUid!==user.uid||cloudSyncing)return;
         const saved=data.savedState;
         if(saved&&hasValidIntegrity(saved)&&saved.integrity!==cloudLastSaveIntegrity){
-          window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid)
+          window.clearTimeout(cloudSaveTimer);cloudSavePending=false;applyCloudSave(saved,user.uid);
+          if(saved.integrityVersion!==SAVE_VERSION)cloudSaveNow(cloudPayload()).catch(error=>{accountStatus(`CLOUD SAVE MIGRATION FAILED · ${cloudErrorMessage(error)}`,true);console.error('Cloud save version migration failed:',error)})
         }else if(!saved||!hasValidIntegrity(saved)){
           const recovered=recoverCloudSave(data);
           if(!recovered){accountStatus('CLOUD SAVE FAILED INTEGRITY AND RECOVERY.',true);return}
@@ -499,7 +515,7 @@
   }
   function exportSaveTransfer(){
     syncStateFromStorage();
-    const payload={...state,integrityVersion:8,integrity:checksumFor(state)};
+    const payload={...state,integrityVersion:SAVE_VERSION,integrity:checksumFor(state)};
     $('#save-export-code').value=saveToBase64(payload);
     $('#save-transfer-status').textContent='Save exported with its verified integrity checksum.'
   }
@@ -543,7 +559,7 @@
       granted.equippedWeapons[character.id]=signature.id
     }
     if(!granted.redeemedGiftcodes.includes('SHAULAFULL'))granted.redeemedGiftcodes.push('SHAULAFULL');
-    granted.integrityVersion=8;granted.integrity=checksumFor(granted);
+    granted.integrityVersion=SAVE_VERSION;granted.integrity=checksumFor(granted);
     return granted
   }
   async function redeemShaulaFullCloud(){
@@ -758,7 +774,7 @@
       worldBossId:'',worldBossRefreshAt:0,worldBossCooldownUntil:0,worldBossBattleUntil:0,worldBossBattleToken:'',
       creatorBadge:false,forceNextRarity:'',pvpRating:0,pvpRewardDate:'',pvpRewardedWins:0,pvpRewardedMatches:0,pvpRewardedMatchIds:[],rankRewardsClaimed:[],redeemedGiftcodes:[]
     };
-    wiped.integrityVersion=8;wiped.integrity=checksumFor(wiped);return wiped
+    wiped.integrityVersion=SAVE_VERSION;wiped.integrity=checksumFor(wiped);return wiped
   }
   function cloudManagerProfile(save,previous,resetPvp=false){
     const profile=cloudProfileFields(save,previous.username||'unknown');
@@ -824,7 +840,7 @@
           }else if(action==='reset-pity'){
             save.pity=0;save.errorPity=0
           }else throw new Error('Unknown player management action.');
-          save.integrityVersion=7;save.integrity=checksumFor(save)
+          save.integrityVersion=SAVE_VERSION;save.integrity=checksumFor(save)
         }
         await cloudSdk.updateDoc(reference,cloudManagerProfile(save,previous,action==='wipe'))
       }
@@ -955,7 +971,7 @@
           const rating=Number.isFinite(profile.pvpRating)?profile.pvpRating:1000;
           if(rating<reward.minRating)throw new Error(`Reach ${reward.minRating.toLocaleString()} RP to claim this reward.`);
           nextSave={...saved,gems:Math.max(0,Number(profile.gems)||0)+reward.gems,dust:Math.max(0,Number(profile.dust)||0)+reward.dust,pvpRating:rating,rankRewardsClaimed:[...new Set([...claimed,reward.id])]};
-          nextSave.integrityVersion=8;nextSave.integrity=checksumFor(nextSave);
+          nextSave.integrityVersion=SAVE_VERSION;nextSave.integrity=checksumFor(nextSave);
           const fields=cloudProfileFields(nextSave,profile.username||cloudUsername.toLowerCase());
           fields.pvpWins=Number.isSafeInteger(profile.pvpWins)?Math.max(0,profile.pvpWins):0;
           fields.pvpMatches=Number.isSafeInteger(profile.pvpMatches)?Math.max(fields.pvpWins,profile.pvpMatches):fields.pvpWins;
